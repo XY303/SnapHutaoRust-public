@@ -4,6 +4,14 @@
 
 **当前版本为 0.0.1-Alpha。** 反馈中心、我的角色和各类图鉴仍在开发中。
 
+## 服务使用与代码参考
+
+本项目的部分代码参考了 [Snap Hutao（胡桃工具箱）原项目存档](https://github.com/DGP-Studio/SnapHutaoArchive) 和 [Snap Hutao Remastered](https://github.com/SnapHutaoRemasteringProject/Snap.Hutao.Remastered) 的实现。
+
+祈愿记录功能使用 Snap Hutao Remastered 项目提供的静态资源服务加载角色和武器图标，并通过 [Snap.Metadata](https://github.com/SnapHutaoRemasteringProject/Snap.Metadata) 获取游戏元数据。
+
+感谢 Snap Hutao 原作者、重制项目维护者及社区贡献者的工作。
+
 ## 主要功能
 
 | 页面 | 可以做什么 |
