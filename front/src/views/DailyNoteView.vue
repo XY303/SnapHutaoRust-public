@@ -13,6 +13,7 @@ import ProgressBar from '../components/ProgressBar.vue';
 import ModalDialog from '../components/ModalDialog.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import CachedImg from '../components/CachedImg.vue';
+import AppIcon from '../components/AppIcon.vue';
 
 const notes = ref([]);
 const loading = ref(false);
@@ -211,19 +212,21 @@ function taskExtraStatus(note) {
               {{ acc.name }} ({{ acc.uid }} · {{ acc.server }})
             </option>
           </select>
-          <button type="button" class="btn" :disabled="adding" @click="addSelectedAccount">
-            {{ adding ? '添加中...' : '+ 添加便笺' }}
+          <button type="button" class="btn has-leading-icon" :disabled="adding" @click="addSelectedAccount">
+            <AppIcon name="plus" :size="14" :stroke-width="2" />
+            <span>{{ adding ? '添加中...' : '添加便笺' }}</span>
           </button>
         </div>
         <button type="button" class="btn" @click="showNotify = true">通知设置</button>
         <button type="button" class="btn" @click="showWebhook = true">Webhook</button>
-        <button type="button" class="btn btn-primary" :disabled="loading" @click="refreshAll">
-          <span :class="{ 'anim-spin': loading }">⟳</span> 全部刷新
+        <button type="button" class="btn btn-primary has-leading-icon" :disabled="loading" @click="refreshAll">
+          <AppIcon name="refresh" :size="14" :stroke-width="2" :class="{ 'anim-spin': loading }" />
+          <span>全部刷新</span>
         </button>
       </template>
     </PageHeader>
 
-    <section v-if="!notes.length" class="card empty-state" style="padding: 36px 20px">
+    <section v-if="!notes.length" class="card empty-state dn-empty-state">
       <img src="/assets/navigation/DailyNote.png" width="56" height="56" alt="" />
       <strong>{{ appState.gameAccounts.length ? '尚未添加任何角色的实时便笺' : '尚未登录米哈游 / HoYoLAB 账号' }}</strong>
       <small>
@@ -233,7 +236,7 @@ function taskExtraStatus(note) {
             : '请先登录账号，再添加角色实时便笺'
         }}
       </small>
-      <div class="chip-group" style="margin-top: 8px">
+      <div class="chip-group dn-empty-actions">
         <button
           v-if="!appState.gameAccounts.length"
           type="button"
@@ -245,11 +248,12 @@ function taskExtraStatus(note) {
         <button
           v-else
           type="button"
-          class="btn btn-primary"
+          class="btn btn-primary has-leading-icon"
           :disabled="adding"
           @click="addSelectedAccount"
         >
-          {{ adding ? '正在拉取...' : '+ 追踪当前角色便笺' }}
+          <AppIcon name="plus" :size="14" :stroke-width="2" />
+          <span>{{ adding ? '正在拉取...' : '追踪当前角色便笺' }}</span>
         </button>
       </div>
     </section>
@@ -270,20 +274,22 @@ function taskExtraStatus(note) {
             <small class="dn-updated">{{ formatUpdatedAt(note.updatedAt) }}</small>
             <button
               type="button"
-              class="btn btn-ghost btn-sm"
+              class="btn btn-ghost btn-sm dn-card-icon-btn"
               title="刷新此角色便笺"
+              aria-label="刷新此角色便笺"
               :disabled="refreshingUid === note.uid"
               @click="refreshOne(note.uid)"
             >
-              <span :class="{ 'anim-spin': refreshingUid === note.uid }">⟳</span>
+              <AppIcon name="refresh" :size="13" :stroke-width="2" :class="{ 'anim-spin': refreshingUid === note.uid }" />
             </button>
             <button
               type="button"
-              class="btn btn-ghost btn-sm"
+              class="btn btn-ghost btn-sm dn-card-icon-btn"
               title="移除此角色便笺"
+              aria-label="移除此角色便笺"
               @click="removeNote(note)"
             >
-              ×
+              <AppIcon name="close" :size="13" :stroke-width="2" />
             </button>
           </div>
         </header>
@@ -377,7 +383,7 @@ function taskExtraStatus(note) {
           </div>
           <div v-if="note.expeditions.length" class="dn-exp-list">
             <div v-for="(exp, idx) in note.expeditions" :key="idx" class="dn-exp-item">
-              <CachedImg v-if="exp.avatarIcon" :src="exp.avatarIcon" width="28" height="28" alt="" />
+              <CachedImg v-if="exp.avatarIcon" class="content-image" :src="exp.avatarIcon" width="28" height="28" alt="" />
               <span :class="['dn-exp-status', { done: exp.finished }]">
                 {{ exp.finished ? '已完成' : formatDuration(exp.remainingSecs) }}
               </span>
@@ -472,8 +478,8 @@ function taskExtraStatus(note) {
 <style scoped>
 .dn-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 384px));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  gap: 12px;
   align-items: stretch;
 }
 
@@ -497,6 +503,17 @@ function taskExtraStatus(note) {
   min-width: 0;
 }
 
+.dn-card-title strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dn-card-title .badge {
+  flex-shrink: 0;
+}
+
 .dn-card-actions {
   display: flex;
   align-items: center;
@@ -507,6 +524,7 @@ function taskExtraStatus(note) {
 .dn-updated {
   color: var(--text-muted);
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .dn-uid-line {
@@ -571,6 +589,7 @@ function taskExtraStatus(note) {
 }
 
 .dn-metric {
+  min-width: 0;
   padding: 8px 10px;
   display: flex;
   flex-direction: column;
@@ -613,7 +632,7 @@ function taskExtraStatus(note) {
 .dn-exp-list {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px;
 }
 
 .dn-exp-item {
@@ -626,7 +645,19 @@ function taskExtraStatus(note) {
 .dn-exp-item img {
   border-radius: 50%;
   background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
+}
+
+.dn-empty-state {
+  padding: 36px 20px;
+}
+
+.dn-empty-actions {
+  margin-top: 8px;
+}
+
+.dn-card-icon-btn {
+  width: 26px;
+  padding: 0;
 }
 
 .dn-exp-status {

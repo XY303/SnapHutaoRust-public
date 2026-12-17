@@ -25,7 +25,8 @@ use super::conversion_metadata::{CHINA, OVERSEA};
 use super::conversion_progress::ConversionProgress;
 
 pub struct LaunchGameService {
-    ctx: Arc<CoreContext>,
+    pub(super) ctx: Arc<CoreContext>,
+    pub(super) cancel_package: tokio::sync::Notify,
     operation: Mutex<()>,
     island_options: Arc<RwLock<LaunchOptions>>,
     island_last_error: Arc<RwLock<Option<String>>>,
@@ -36,6 +37,7 @@ impl LaunchGameService {
         Self {
             ctx,
             operation: Mutex::new(()),
+            cancel_package: tokio::sync::Notify::new(),
             island_options: Arc::new(RwLock::new(LaunchOptions::default())),
             island_last_error: Arc::new(RwLock::new(None)),
         }
@@ -60,10 +62,10 @@ impl LaunchGameService {
         Ok(Some(inst))
     }
 
-    fn lock_operation(&self) -> AppResult<tokio::sync::MutexGuard<'_, ()>> {
+    pub(super) fn lock_operation(&self) -> AppResult<tokio::sync::MutexGuard<'_, ()>> {
         self.operation
             .try_lock()
-            .map_err(|_| AppError::internal("正在处理游戏启动或区服转换，请稍候"))
+            .map_err(|_| AppError::internal("正在处理游戏启动、下载或区服转换，请稍候"))
     }
 
     fn installation_path(&self) -> AppResult<Option<PathBuf>> {
@@ -390,9 +392,9 @@ impl LaunchGameService {
         })
     }
 
-    fn ensure_game_stopped(&self) -> AppResult<()> {
+    pub(super) fn ensure_game_stopped(&self) -> AppResult<()> {
         if self.game_status()?.running {
-            return Err(AppError::internal("请先退出游戏，再进行区服转换"));
+            return Err(AppError::internal("请先退出游戏，再进行安装、更新或区服转换"));
         }
         Ok(())
     }
@@ -424,7 +426,7 @@ impl LaunchGameService {
         let inst = inspect_installation(path)?;
         let previous = inst.channel;
         let changed = conversion::convert(
-            &self.ctx.http().client(),
+            &super::game_download::GameClient::new(&self.ctx.config().get().network)?,
             &self.ctx.paths().cache_dir,
             &files,
             &inst,
@@ -448,7 +450,7 @@ impl LaunchGameService {
         })
     }
 
-    fn save_game_path_to_config(&self, path: &str, channel: GameChannel) -> AppResult<()> {
+    pub(super) fn save_game_path_to_config(&self, path: &str, channel: GameChannel) -> AppResult<()> {
         let ch_str = match channel {
             GameChannel::Official => "official",
             GameChannel::Bilibili => "bilibili",
@@ -599,7 +601,7 @@ fn channel_for_uid(uid: &str) -> Option<GameChannel> {
     }
 }
 
-fn inspect_installation(exe_path: &Path) -> AppResult<GameInstallation> {
+pub(super) fn inspect_installation(exe_path: &Path) -> AppResult<GameInstallation> {
     let dir = exe_path
         .parent()
         .ok_or_else(|| AppError::invalid_argument("游戏路径无效"))?;

@@ -22,12 +22,11 @@ const NOTIFY_OPTIONS_STATE_KEY: &str = "daily_note.notify_options";
 
 pub struct DailyNoteService {
     ctx: Arc<CoreContext>,
-    fingerprint_lock: tokio::sync::Mutex<()>,
 }
 
 impl DailyNoteService {
     pub fn new(ctx: Arc<CoreContext>) -> Self {
-        Self { ctx, fingerprint_lock: tokio::sync::Mutex::new(()) }
+        Self { ctx }
     }
 
     /// 列出已添加的便笺（附带角色名称、区服与等级）。
@@ -209,12 +208,7 @@ impl DailyNoteService {
         if creds.is_oversea != is_oversea {
             return Err(AppError::invalid_argument("实时便笺角色区服与登录账号不一致"));
         }
-        if !is_oversea {
-            let _lock = self.fingerprint_lock.lock().await;
-            if let Err(error) = ensure_fingerprint(&self.ctx, &mut creds).await {
-                log::warn!("国服设备指纹初始化失败：{error}");
-            }
-        }
+        prepare_record_device(&self.ctx, &mut creds).await;
         let query = format!("role_id={uid}&server={}", region.as_str());
         let client = self.ctx.http().client();
 
@@ -330,7 +324,17 @@ fn game_record_url(is_oversea: bool, resource: &str) -> String {
     format!("{base}/genshin/api/{resource}")
 }
 
-async fn query_game_record<T: serde::de::DeserializeOwned>(
+pub(crate) async fn prepare_record_device(ctx: &CoreContext, creds: &mut UserCredentials) {
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    if !creds.is_oversea {
+        let _guard = LOCK.lock().await;
+        if let Err(error) = ensure_fingerprint(ctx, creds).await {
+            log::warn!("国服设备指纹初始化失败：{error}");
+        }
+    }
+}
+
+pub(crate) async fn query_game_record<T: serde::de::DeserializeOwned>(
     client: &reqwest::Client,
     accounts: &AccountService,
     creds: &UserCredentials,
@@ -340,10 +344,49 @@ async fn query_game_record<T: serde::de::DeserializeOwned>(
     let endpoint = game_record_url(creds.is_oversea, resource);
     let url = format!("{endpoint}?{query}");
 
-    let request = |challenge| game_record_request(client, creds, &url, query, resource, challenge);
+    let request = |challenge: Option<&str>| game_record_request(client, creds, &url, query, resource, challenge);
+    send_record(client, accounts, creds, &endpoint, request).await
+}
+
+pub(crate) async fn post_game_record<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    accounts: &AccountService,
+    creds: &UserCredentials,
+    resource: &str,
+    data: &serde_json::Value,
+) -> AppResult<T> {
+    let endpoint = game_record_url(creds.is_oversea, resource);
+    // 签名与实际发送的 JSON 必须逐字节一致，验证重试时重新签名。
+    let body = data.to_string();
+    let request = |challenge: Option<&str>| {
+        character_request(client, creds, &endpoint, &body, resource, challenge)
+    };
+    send_record(client, accounts, creds, &endpoint, request).await?.into_result()
+}
+
+fn character_request(
+    client: &reqwest::Client,
+    creds: &UserCredentials,
+    endpoint: &str,
+    body: &str,
+    resource: &str,
+    challenge: Option<&str>,
+) -> AppResult<reqwest::RequestBuilder> {
+    let headers = record_headers(creds, body, "", resource, challenge)?;
+    Ok(client.post(endpoint).headers(headers)
+        .header(CONTENT_TYPE, "application/json").body(body.to_owned()))
+}
+
+async fn send_record<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    accounts: &AccountService,
+    creds: &UserCredentials,
+    endpoint: &str,
+    request: impl Fn(Option<&str>) -> AppResult<reqwest::RequestBuilder>,
+) -> AppResult<HoyolabResponse<T>> {
     let first: HoyolabResponse<T> = request(None)?.send().await?.json().await?;
     if !creds.is_oversea && first.retcode == 1034 {
-        match verify_record_challenge(client, accounts, creds, &endpoint).await {
+        match verify_record_challenge(client, accounts, creds, endpoint).await {
             Ok(Some(challenge)) => return Ok(request(Some(&challenge))?.send().await?.json().await?),
             Ok(None) => {}
             Err(error) => log::warn!("国服战绩验证未完成：{error}"),
@@ -360,7 +403,17 @@ fn game_record_request(
     resource: &str,
     challenge: Option<&str>,
 ) -> AppResult<reqwest::RequestBuilder> {
-    let mut headers = rpc_headers(creds, "", query)?;
+    Ok(client.get(url).headers(record_headers(creds, "", query, resource, challenge)?))
+}
+
+fn record_headers(
+    creds: &UserCredentials,
+    body: &str,
+    query: &str,
+    resource: &str,
+    challenge: Option<&str>,
+) -> AppResult<HeaderMap> {
+    let mut headers = rpc_headers(creds, body, query)?;
     if !creds.is_oversea {
         headers.insert(REFERER, HeaderValue::from_static("https://webstatic.mihoyo.com/"));
         if resource == "dailyNote" {
@@ -371,7 +424,7 @@ fn game_record_request(
         headers.insert("x-rpc-challenge", HeaderValue::from_str(value)
             .map_err(|_| AppError::internal("战绩验证返回了无效的 challenge"))?);
     }
-    Ok(client.get(url).headers(headers))
+    Ok(headers)
 }
 
 #[derive(Deserialize)]
@@ -746,6 +799,23 @@ mod tests {
                 creds.cookie_token = "legacy-cookie".into();
             }
             let query = format!("role_id=500000001&server={region}");
+            for resource in ["character/list", "character/detail"] {
+                let endpoint = game_record_url(overseas, resource);
+                let body = serde_json::json!({"server":region,"role_id":"500000001","sort_type":1}).to_string();
+                let request = character_request(&client, &creds, &endpoint, &body, resource,
+                    (!overseas).then_some("verified-challenge")).unwrap().build().unwrap();
+                assert_eq!(request.method(), reqwest::Method::POST);
+                assert_eq!(request.url().path(), format!("/game_record/app/genshin/api/{resource}"));
+                assert_eq!(request.url().host_str(), Some(if overseas {
+                    "bbs-api-os.hoyolab.com"
+                } else { "api-takumi-record.mihoyo.com" }));
+                assert_eq!(request.body().unwrap().as_bytes(), Some(body.as_bytes()));
+                let headers = request.headers();
+                assert_eq!(headers[CONTENT_TYPE], "application/json");
+                assert!(headers.contains_key("DS"));
+                assert_eq!(headers.contains_key("x-rpc-challenge"), !overseas);
+                assert_eq!(headers.contains_key(REFERER), !overseas);
+            }
             for resource in ["index", "dailyNote"] {
                 let endpoint = game_record_url(overseas, resource);
                 let request = game_record_request(

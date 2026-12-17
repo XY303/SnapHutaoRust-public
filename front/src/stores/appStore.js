@@ -1,5 +1,11 @@
 import { reactive, watch } from 'vue';
 import { api, BackendError } from '../api/index.js';
+import {
+  rgbToHsl,
+  hslToRgb,
+  pickInverseTextColor,
+  adjustHslForContrast,
+} from '../utils/contrast.js';
 
 const STORAGE_KEY = 'snaphutao.vue.state.v1';
 const HOME_CARDS_VERSION = 2;
@@ -117,54 +123,6 @@ export const appState = reactive(loadState());
 const sampledAccentCache = new Map();
 let currentSampledHsl = null;
 
-function rgbToHsl(r, g, b) {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  let h = 0;
-  let s = 0;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-      case r:
-        h = (g - b) / d + (g < b ? 6 : 0);
-        break;
-      case g:
-        h = (b - r) / d + 2;
-        break;
-      default:
-        h = (r - g) / d + 4;
-        break;
-    }
-    h *= 60;
-  }
-  return { h, s, l };
-}
-
-function hslToRgb(h, s, l) {
-  const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = l - c / 2;
-  let r1 = 0;
-  let g1 = 0;
-  let b1 = 0;
-  if (h < 60) [r1, g1, b1] = [c, x, 0];
-  else if (h < 120) [r1, g1, b1] = [x, c, 0];
-  else if (h < 180) [r1, g1, b1] = [0, c, x];
-  else if (h < 240) [r1, g1, b1] = [0, x, c];
-  else if (h < 300) [r1, g1, b1] = [x, 0, c];
-  else [r1, g1, b1] = [c, 0, x];
-  return [
-    Math.round((r1 + m) * 255),
-    Math.round((g1 + m) * 255),
-    Math.round((b1 + m) * 255),
-  ];
-}
-
 function applySampledAccent(hsl, theme) {
   if (!hsl || typeof document === 'undefined') return;
   const isLight = theme === 'light';
@@ -173,9 +131,14 @@ function applySampledAccent(hsl, theme) {
   const lHover = isLight ? 0.45 : 0.64;
   const [r, g, b] = hslToRgb(hsl.h, s, l);
   const [hr, hg, hb] = hslToRgb(hsl.h, s, lHover);
+  const onAccent = pickInverseTextColor({ r, g, b }, '#0e1720', '#ffffff');
+  const textSurface = isLight ? { r: 248, g: 250, b: 255 } : { r: 20, g: 24, b: 36 };
+  const textRgb = adjustHslForContrast({ h: hsl.h, s, l }, textSurface, 4.5, !isLight);
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty('--accent', `rgb(${r}, ${g}, ${b})`);
   rootStyle.setProperty('--accent-hover', `rgb(${hr}, ${hg}, ${hb})`);
+  rootStyle.setProperty('--accent-text', `rgb(${textRgb.r}, ${textRgb.g}, ${textRgb.b})`);
+  rootStyle.setProperty('--on-accent', onAccent);
   rootStyle.setProperty('--accent-soft', `rgba(${r}, ${g}, ${b}, ${isLight ? 0.13 : 0.18})`);
   rootStyle.setProperty('--accent-border', `rgba(${r}, ${g}, ${b}, ${isLight ? 0.34 : 0.48})`);
   rootStyle.setProperty('--sidebar-item-active-bg', `rgba(${r}, ${g}, ${b}, ${isLight ? 0.14 : 0.24})`);
@@ -250,14 +213,32 @@ export async function syncAccentFromActiveBackground() {
   } catch (_) {}
 }
 
-export function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+export function applyTheme(theme, { suppressTransitions = true } = {}) {
+  const nextTheme = theme === 'light' ? 'light' : 'dark';
+  const currentTheme = document.documentElement.dataset.theme;
+  const changed = currentTheme !== nextTheme;
+
+  let styleEl = null;
+  if (suppressTransitions && changed && typeof document !== 'undefined' && document.head) {
+    styleEl = document.createElement('style');
+    styleEl.append(document.createTextNode('*,*::before,*::after{transition:none !important}'));
+    document.head.append(styleEl);
+  }
+
+  document.documentElement.dataset.theme = nextTheme;
   if (currentSampledHsl) {
-    applySampledAccent(currentSampledHsl, theme);
+    applySampledAccent(currentSampledHsl, nextTheme);
+  }
+
+  if (styleEl) {
+    void document.body?.offsetHeight;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => styleEl.remove());
+    });
   }
 }
 
-applyTheme(appState.theme);
+applyTheme(appState.theme, { suppressTransitions: false });
 
 watch(
   () => ({
@@ -273,7 +254,10 @@ watch(
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(val));
     } catch (_) {}
-    applyTheme(val.theme);
+    const nextTheme = val.theme === 'light' ? 'light' : 'dark';
+    if (document.documentElement.dataset.theme !== nextTheme) {
+      applyTheme(nextTheme);
+    }
   },
   { deep: true }
 );
@@ -492,7 +476,7 @@ export async function runAutoSignInForAllAccounts({ force = false } = {}) {
       if (!acc?.uid) continue;
       const displayName = acc.name || acc.uid;
       try {
-        const status = await api.home.getSignInStatus(acc.uid);
+        const status = await api.home.getSignInStatus(acc.uid, true);
         if (status?.signedToday) {
           if (acc.uid === appState.activeGameUid) {
             appState.signedInToday = true;
@@ -500,7 +484,7 @@ export async function runAutoSignInForAllAccounts({ force = false } = {}) {
           }
           continue;
         }
-        const res = await api.home.signIn(acc.uid);
+        const res = await api.home.signIn(acc.uid, true);
         signedNames.push(displayName);
         if (acc.uid === appState.activeGameUid) {
           appState.signedInToday = Boolean(res?.signedToday ?? true);

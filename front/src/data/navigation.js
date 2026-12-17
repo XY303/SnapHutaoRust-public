@@ -14,7 +14,7 @@ export const NAV_GROUPS = [
       { id: 'launch-game', path: '/launch-game', label: '启动游戏', icon: '/assets/navigation/LaunchGame.png' },
       { id: 'gacha-log', path: '/gacha-log', label: '祈愿记录', icon: '/assets/navigation/GachaLog.png' },
       { id: 'daily-note', path: '/daily-note', label: '实时便笺', icon: '/assets/navigation/DailyNote.png' },
-      { id: 'avatar-property', path: '/avatar-property', label: '我的角色', icon: '/assets/navigation/AvatarProperty.png', wip: true },
+      { id: 'avatar-property', path: '/avatar-property', label: '我的角色', icon: '/assets/navigation/AvatarProperty.png' },
     ],
   },
   {

@@ -12,12 +12,12 @@ defineEmits(['update:modelValue']);
     title="游戏悬浮窗预览 (OverlayView)"
     @update:model-value="$emit('update:modelValue', $event)"
   >
-    <div class="card">
-      <div class="kv-item">
+    <div class="inset overlay-preview-panel">
+      <div class="kv-item overlay-preview-head">
         <strong>原神 · 实时状态悬浮层</strong>
         <span class="badge badge-success">已连接进程</span>
       </div>
-      <div class="kv-list" style="margin-top: 10px">
+      <div class="kv-list">
         <div class="inset kv-item"><small>当前帧率</small><strong>119 FPS</strong></div>
         <div class="inset kv-item"><small>原粹树脂</small><strong>81 / 200</strong></div>
         <div class="inset kv-item"><small>快捷键</small><strong>{{ appState.settings.hotkeyOverlay }}</strong></div>
@@ -29,3 +29,16 @@ defineEmits(['update:modelValue']);
     </template>
   </ModalDialog>
 </template>
+
+<style scoped>
+.overlay-preview-panel {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.overlay-preview-head {
+  padding: 2px 4px;
+}
+</style>

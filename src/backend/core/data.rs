@@ -67,6 +67,14 @@ impl Database {
             );
             CREATE INDEX IF NOT EXISTS idx_gacha_items_uid_type_id ON gacha_items(uid, query_type, id);
             CREATE INDEX IF NOT EXISTS idx_gacha_items_uid_id_int ON gacha_items(uid, CAST(id AS INTEGER), id);
+            CREATE TABLE IF NOT EXISTS avatar_details (
+                uid TEXT NOT NULL REFERENCES game_accounts(uid) ON DELETE CASCADE,
+                avatar_id INTEGER NOT NULL,
+                ordinal INTEGER NOT NULL,
+                summary_json TEXT NOT NULL,
+                detail_json TEXT NOT NULL,
+                PRIMARY KEY (uid, avatar_id)
+            );
             CREATE TABLE IF NOT EXISTS daily_notes (
                 uid TEXT PRIMARY KEY NOT NULL,
                 data_json TEXT NOT NULL DEFAULT '{}',

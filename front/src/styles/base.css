@@ -30,6 +30,10 @@ button, input, select, textarea {
   color: inherit;
 }
 
+button, a, [role="button"], .home-glass-interactive, .setting-expander-head {
+  -webkit-tap-highlight-color: transparent;
+}
+
 button {
   background: none;
   border: none;
@@ -58,13 +62,15 @@ img {
   border-radius: 999px;
   border: 3px solid transparent;
   background-clip: content-box;
-  transition: background-color 150ms ease, border-width 150ms ease;
+  transition: background-color 150ms ease-out, border-width 150ms ease-out;
 }
 
-::-webkit-scrollbar-thumb:hover,
-::-webkit-scrollbar-thumb:active {
-  background-color: var(--text-muted);
-  border-width: 1px;
+@media (hover: hover) {
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--text-muted);
+    border-width: 1px;
+  }
 }
 
 ::-webkit-scrollbar-corner {
@@ -124,21 +130,25 @@ small {
   align-items: center;
   justify-content: center;
   color: var(--text-secondary);
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition-property: background-color, color, scale;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: ease-out;
 }
 
-.toolbar-btn:hover:not(:disabled) {
-  background: var(--border-subtle);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .toolbar-btn:hover:not(:disabled) {
+    background-color: var(--surface-hover);
+    color: var(--text-primary);
+  }
 }
 
 .toolbar-btn.active {
-  color: var(--accent);
-  background: var(--accent-soft);
+  color: var(--accent-text);
+  background-color: var(--accent-soft);
 }
 
-.toolbar-btn:active:not(:disabled) {
-  transform: scale(0.92);
+.toolbar-btn:not(:disabled):active {
+  scale: 0.96;
 }
 
 .toolbar-btn:disabled {
@@ -189,17 +199,25 @@ small {
   justify-content: center;
   color: var(--text-secondary);
   font-size: 13px;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition-property: background-color, color;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: ease-out;
 }
 
-.win-btn:hover {
-  background: var(--border-subtle);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .win-btn:hover {
+    background-color: var(--surface-hover);
+    color: var(--text-primary);
+  }
+
+  .win-btn.close:hover {
+    background-color: #c42b1c;
+    color: #ffffff;
+  }
 }
 
-.win-btn.close:hover {
-  background: #c42b1c;
-  color: #ffffff;
+.win-btn:active {
+  background-color: var(--surface-active);
 }
 
 .tasks-pill {
@@ -212,16 +230,20 @@ small {
   background: var(--bg-card);
   font-size: 12px;
   color: var(--text-primary);
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  transition-property: background-color, border-color, scale;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: ease-out;
 }
 
-.tasks-pill:hover {
-  background: var(--bg-card-hover);
-  border-color: var(--border-strong);
+@media (hover: hover) {
+  .tasks-pill:hover {
+    background: var(--bg-card-hover);
+    border-color: var(--border-strong);
+  }
 }
 
-.tasks-pill:active {
-  transform: scale(0.97);
+.tasks-pill:not(:disabled):active {
+  scale: 0.96;
 }
 
 .status-dot {
@@ -235,7 +257,7 @@ small {
 .status-dot.running {
   background: var(--accent);
   box-shadow: 0 0 0 0 rgba(105, 201, 241, 0.55);
-  animation: pulse-ring 1.6s infinite;
+  animation: pulse-ring 1.6s linear infinite;
 }
 
 /* Shell */
@@ -262,37 +284,41 @@ small {
   left: 12px;
   z-index: 30;
   width: 56px;
-  border-radius: 18px;
+  border-radius: var(--radius-sidebar);
   background: var(--bg-sidebar);
-  border: 1px solid var(--border-default);
+  border: 1px solid transparent;
   backdrop-filter: blur(22px) saturate(150%);
   -webkit-backdrop-filter: blur(22px) saturate(150%);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-overlay);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  transition:
-    width var(--dur-normal) var(--ease-out),
-    background var(--dur-normal) var(--ease-out),
-    border-color var(--dur-normal) var(--ease-out),
-    box-shadow var(--dur-normal) var(--ease-out);
+  transition-property: background-color, box-shadow;
+  transition-duration: var(--dur-normal);
+  transition-timing-function: ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar {
+    transition-property: width, background-color, box-shadow;
+    transition-duration: var(--dur-slow), var(--dur-normal), var(--dur-normal);
+    transition-timing-function: var(--ease-spring), ease-out, ease-out;
+  }
 }
 
 .sidebar.expanded {
   width: 212px;
   background: var(--bg-sidebar-expanded);
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-overlay);
 }
 
 .sidebar.pinned {
   width: 212px;
   background: var(--bg-sidebar);
-  border-color: var(--border-default);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-overlay);
 }
 
 .sidebar-nav {
@@ -300,6 +326,7 @@ small {
   width: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: 8px;
   scrollbar-width: none;
 }
@@ -335,7 +362,7 @@ small {
   align-items: center;
   gap: 10px;
   padding: 0 8px;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--sidebar-item-border);
   background: var(--sidebar-item-bg);
   position: relative;
@@ -343,23 +370,29 @@ small {
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out),
-    gap var(--dur-normal) var(--ease-out);
+  transition-property: background-color, border-color, color;
+  transition-duration: 100ms;
+  transition-timing-function: ease-out;
 }
 
-.nav-item:hover {
-  background: var(--sidebar-item-hover-bg);
-  border-color: var(--sidebar-item-hover-border);
-  color: var(--text-primary);
+@media (prefers-reduced-motion: no-preference) {
+  .nav-item {
+    transition-property: background-color, border-color, color, gap;
+    transition-duration: 100ms, 100ms, 100ms, var(--dur-slow);
+    transition-timing-function: ease-out, ease-out, ease-out, var(--ease-spring);
+  }
+}
+
+@media (hover: hover) {
+  .nav-item:hover {
+    background: var(--sidebar-item-hover-bg);
+    border-color: var(--sidebar-item-hover-border);
+    color: var(--text-primary);
+  }
 }
 
 .nav-item:active {
-  transform: scale(0.97);
+  background: var(--surface-active);
 }
 
 .nav-item.active {
@@ -380,7 +413,7 @@ small {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: opacity var(--dur-fast) var(--ease-out);
+  transition: opacity var(--dur-fast) ease-out;
 }
 
 .sidebar.collapsed .nav-item,
@@ -431,28 +464,35 @@ small {
   align-items: center;
   gap: 10px;
   padding: 0 6px;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid var(--sidebar-item-border);
   background: var(--sidebar-item-bg);
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out),
-    gap var(--dur-normal) var(--ease-out);
+  transition-property: background-color, border-color, color;
+  transition-duration: 100ms;
+  transition-timing-function: ease-out;
 }
 
-.sidebar-footer-btn:hover {
-  background: var(--sidebar-item-hover-bg);
-  border-color: var(--sidebar-item-hover-border);
-  color: var(--text-primary);
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-footer-btn {
+    transition-property: background-color, border-color, color, gap;
+    transition-duration: 100ms, 100ms, 100ms, var(--dur-slow);
+    transition-timing-function: ease-out, ease-out, ease-out, var(--ease-spring);
+  }
+}
+
+@media (hover: hover) {
+  .sidebar-footer-btn:hover {
+    background: var(--sidebar-item-hover-bg);
+    border-color: var(--sidebar-item-hover-border);
+    color: var(--text-primary);
+  }
 }
 
 .sidebar-footer-btn:active {
-  transform: scale(0.97);
+  background: var(--surface-active);
 }
 
 .sidebar-footer-btn.active {
@@ -467,7 +507,7 @@ small {
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: opacity var(--dur-fast) var(--ease-out);
+  transition: opacity var(--dur-fast) ease-out;
 }
 
 .avatar-circle {
@@ -481,7 +521,7 @@ small {
   justify-content: center;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   flex: none;
   overflow: hidden;
 }
@@ -515,7 +555,12 @@ small {
   overflow-x: hidden;
   container-type: inline-size;
   padding: 18px 22px 28px 84px;
-  transition: padding-left var(--dur-normal) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .main-viewport {
+    transition: padding-left var(--dur-slow) var(--ease-spring);
+  }
 }
 
 .shell.pinned .main-viewport:not(.is-home) {

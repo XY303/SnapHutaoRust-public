@@ -7,7 +7,7 @@ fn hash(bytes: &[u8]) -> String {
     hex::encode(Md5::digest(bytes))
 }
 
-fn asset(name: &str, data: &[u8], chunks: Vec<Chunk>) -> Asset {
+pub(super) fn asset(name: &str, data: &[u8], chunks: Vec<Chunk>) -> Asset {
     Asset {
         name: name.to_owned(),
         size: data.len() as u64,
@@ -17,7 +17,7 @@ fn asset(name: &str, data: &[u8], chunks: Vec<Chunk>) -> Asset {
     }
 }
 
-fn chunk(name: &str, data: &[u8], offset: u64) -> (Chunk, Vec<u8>) {
+pub(super) fn chunk(name: &str, data: &[u8], offset: u64) -> (Chunk, Vec<u8>) {
     let compressed = zstd::stream::encode_all(data, 0).unwrap();
     (
         Chunk {
@@ -31,7 +31,9 @@ fn chunk(name: &str, data: &[u8], offset: u64) -> (Chunk, Vec<u8>) {
     )
 }
 
-async fn chunk_server(payloads: HashMap<String, Vec<u8>>) -> (Download, Arc<Mutex<Vec<String>>>) {
+pub(super) async fn chunk_server(
+    payloads: HashMap<String, Vec<u8>>,
+) -> (Download, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -89,7 +91,7 @@ async fn diff_reuses_verified_local_chunks_and_writes_by_target_offset() {
         destination: "new.bin".into(),
         source: Some(("original.bin".into(), &old)),
     };
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = Client::new(&Default::default()).unwrap();
     let mut output = tempfile::tempfile().unwrap();
     assemble_file(
         &client,
@@ -98,7 +100,7 @@ async fn diff_reuses_verified_local_chunks_and_writes_by_target_offset() {
         &write,
         &root.path().join("chunks"),
         &mut output,
-        |_| {},
+        |_, _| {},
     )
     .await
     .unwrap();
@@ -113,7 +115,7 @@ async fn diff_reuses_verified_local_chunks_and_writes_by_target_offset() {
         &write,
         &root.path().join("chunks"),
         &mut output,
-        |_| {},
+        |_, _| {},
     )
     .await
     .unwrap();
@@ -181,13 +183,11 @@ fn plan_distinguishes_root_files_and_region_data_without_losing_parent_paths() {
 async fn live_hoyoplay_metadata_chunk_and_bilibili_sdk() {
     let cache = tempfile::tempdir().unwrap();
     let sdk_dir = tempfile::tempdir().unwrap();
-    let client = Client::builder()
-        .timeout(std::time::Duration::from_secs(90))
-        .build()
-        .unwrap();
+    let client = Client::new(&Default::default()).unwrap();
+    let langs = ["zh-cn", "ja-jp", "ko-kr", "en-us"].map(String::from);
     let (cn, overseas, official, bili, global) = tokio::try_join!(
-        api::game_build(&client, &CHINA, None, cache.path()),
-        api::game_build(&client, &OVERSEA, None, cache.path()),
+        api::package_build(&client, &CHINA, None, cache.path(), false, &langs),
+        api::package_build(&client, &OVERSEA, None, cache.path(), false, &langs),
         api::channel_resources(&client, GameChannel::Official),
         api::channel_resources(&client, GameChannel::Bilibili),
         api::channel_resources(&client, GameChannel::Oversea),
@@ -218,7 +218,9 @@ async fn live_hoyoplay_metadata_chunk_and_bilibili_sdk() {
             .flat_map(|asset| &asset.chunks)
             .find(|chunk| chunk.size > 0 && chunk.size <= 8192)
             .unwrap();
-        download_chunk(&client, &build.chunks, small).await.unwrap();
+        cached_chunk(&client, &build.chunks, small, cache.path())
+            .await
+            .unwrap();
     }
     let files = stage_sdk(
         &client,
@@ -292,7 +294,7 @@ async fn cross_region_round_trip_installs_only_needed_chunks_without_backups() {
         ],
     };
     let builds = (source, target);
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = Client::new(&Default::default()).unwrap();
     let files = ConversionFiles::open(root).unwrap();
     let resources = || api::ChannelResources {
         sdk: None,
@@ -303,6 +305,7 @@ async fn cross_region_round_trip_installs_only_needed_chunks_without_backups() {
     apply_conversion(
         &client,
         &files,
+        &root.join("test-sdk-cache"),
         &CHINA,
         GameChannel::Oversea,
         ini,
@@ -358,7 +361,7 @@ async fn cross_region_round_trip_installs_only_needed_chunks_without_backups() {
     assert!(!root.join(CHINA.data).exists());
     assert!(!root.join("retired.sys").exists());
     assert!(!root.join(OVERSEA.data).join("stale.bin").exists());
-    assert!(!files.work.join("backups").exists());
+    assert!(!root.join(".snap-hutao-conversion").exists());
     assert_eq!(fs::read(root.join(OVERSEA.exe)).unwrap(), b"global-exe");
     assert_eq!(
         fs::read(root.join(OVERSEA.data).join("shared.bin")).unwrap(),
@@ -374,10 +377,18 @@ async fn cross_region_round_trip_installs_only_needed_chunks_without_backups() {
     seen.sort();
     assert_eq!(seen, ["/global-exe.zst", "/global-suffix.zst"]);
 
+    drop(files);
+    assert!(!root.join(STAGE).exists());
+    // 即使旧备份完全匹配，也应按清单下载，不再从备份还原。
+    let legacy = root.join(".snap-hutao-conversion/backups/old");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join(CHINA.exe), b"cn-exe").unwrap();
+    let files = ConversionFiles::open(root).unwrap();
     let reversed = (builds.1, builds.0);
     apply_conversion(
         &client,
         &files,
+        &root.join("test-sdk-cache"),
         &OVERSEA,
         GameChannel::Official,
         &config,
@@ -396,10 +407,9 @@ async fn cross_region_round_trip_installs_only_needed_chunks_without_backups() {
     let mut seen = source_requests.lock().unwrap().clone();
     seen.sort();
     assert_eq!(seen, ["/cn-exe.zst", "/cn-suffix.zst"]);
-    assert!(!files.work.join("backups").exists());
-    assert!(fs::read_dir(&files.work).unwrap().all(|entry| {
-        !entry.unwrap().file_name().to_string_lossy().starts_with("preparing-")
-    }));
+    assert_eq!(fs::read(legacy.join(CHINA.exe)).unwrap(), b"cn-exe");
+    drop(files);
+    assert!(!root.join(STAGE).exists());
 }
 
 #[tokio::test]
@@ -429,7 +439,7 @@ async fn channel_only_installs_bilibili_sdk_and_switches_back_without_main_manif
     };
     let ini = "[General]\nchannel=1\nsub_channel=1\ncps=mihoyo\ngame_version=1.0.0\n";
     fs::write(root.join("config.ini"), ini).unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = Client::new(&Default::default()).unwrap();
     let files = ConversionFiles::open(root).unwrap();
     let installed = GameInstallation {
         path: root.join(CHINA.exe).display().to_string(),
@@ -454,6 +464,7 @@ async fn channel_only_installs_bilibili_sdk_and_switches_back_without_main_manif
     apply_conversion(
         &client,
         &files,
+        &root.join("test-sdk-cache"),
         &CHINA,
         GameChannel::Bilibili,
         ini,
@@ -477,6 +488,7 @@ async fn channel_only_installs_bilibili_sdk_and_switches_back_without_main_manif
     apply_conversion(
         &client,
         &files,
+        &root.join("test-sdk-cache"),
         &CHINA,
         GameChannel::Official,
         &config,
@@ -519,11 +531,12 @@ async fn invalid_sdk_download_preserves_existing_channel_and_files() {
         size: "6".into(),
         md5: hash(b"actual"),
     };
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = Client::new(&Default::default()).unwrap();
     let files = ConversionFiles::open(root).unwrap();
     let error = apply_conversion(
         &client,
         &files,
+        &root.join("test-sdk-cache"),
         &CHINA,
         GameChannel::Bilibili,
         ini,
@@ -542,34 +555,6 @@ async fn invalid_sdk_download_preserves_existing_channel_and_files() {
     assert_eq!(fs::read(root.join("obsolete.dll")).unwrap(), b"old");
     assert_eq!(fs::read_to_string(root.join("config.ini")).unwrap(), ini);
     assert!(!ConversionFiles::pending(root).unwrap());
-}
-
-#[test]
-fn cached_restore_skips_corrupt_same_size_backup_and_preserves_valid_copy() {
-    let root = tempfile::tempdir().unwrap();
-    let root = root.path();
-    let stale = PathBuf::from("first");
-    let valid = PathBuf::from("second");
-    let relative = Path::new("global-metadata.dat");
-    for (directory, bytes) in [(&stale, b"bad"), (&valid, b"new")] {
-        fs::create_dir(root.join(directory)).unwrap();
-        fs::write(root.join(directory).join(relative), bytes).unwrap();
-    }
-    let stage = root.join("staged");
-    let target = asset("global-metadata.dat", b"new", vec![]);
-    assert!(
-        prepare_cached_file(
-            root,
-            &[stale, valid.clone()],
-            relative,
-            &stage,
-            root,
-            &target
-        )
-        .unwrap()
-    );
-    assert_eq!(fs::read(&stage).unwrap(), b"new");
-    assert_eq!(fs::read(root.join(valid).join(relative)).unwrap(), b"new");
 }
 
 #[tokio::test]
@@ -606,7 +591,7 @@ async fn sdk_cache_reuses_same_package_and_downloads_on_checksum_change_or_corru
     let latest = package("latest", &latest);
     let cache = tempfile::tempdir().unwrap();
     let install = tempfile::tempdir().unwrap();
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = Client::new(&Default::default()).unwrap();
 
     stage_sdk(&client, &old, cache.path(), install.path(), |_| {})
         .await
@@ -663,4 +648,131 @@ async fn sdk_cache_reuses_same_package_and_downloads_on_checksum_change_or_corru
         )
         .unwrap()
     );
+}
+
+#[tokio::test]
+#[ignore = "requires live international game CDN"]
+async fn live_parallel_oversea_resources() {
+    let cache = tempfile::tempdir().unwrap();
+    let client = Client::new(&Default::default()).unwrap();
+    let build = api::game_build(&client, &OVERSEA, None, cache.path())
+        .await
+        .unwrap();
+    let mut tasks = FuturesUnordered::new();
+    let started = Instant::now();
+    for asset in &build.assets {
+        if asset.name != OVERSEA.exe && !asset.name.ends_with("global-metadata.dat") {
+            continue;
+        }
+        let download = &build.chunks;
+        let client = &client;
+        let dir = cache.path().join(tasks.len().to_string());
+        fs::create_dir(&dir).unwrap();
+        let mut chunks = ordered_chunks(asset).unwrap();
+        chunks.sort_by_key(|c| &c.md5);
+        for chunk in chunks.into_iter().take(parallelism()) {
+            let path = dir.clone();
+            tasks.push(async move {
+                let bytes = cached_chunk(client, download, chunk, &path).await.unwrap();
+                assert!(valid_chunk(chunk, &bytes));
+            });
+        }
+    }
+    let count = tasks.len();
+    assert!(count >= parallelism() * 2);
+    while tasks.next().await.is_some() {}
+    eprintln!("verified {count} chunks in {:?}", started.elapsed());
+}
+
+#[tokio::test]
+async fn interrupted_response_retries_only_failed_chunk() {
+    let dir = tempfile::tempdir().unwrap();
+    let (part, body) = chunk("cut", b"verified data", 0);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let download: Download =
+        serde_json::from_value(serde_json::json!({"url_prefix":format!("http://{addr}")})).unwrap();
+    let server = tokio::spawn(async move {
+        for attempt in 0..2 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut headers = Vec::new();
+            while !headers.ends_with(b"\r\n\r\n") {
+                headers.push(socket.read_u8().await.unwrap());
+            }
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket
+                .write_all(if attempt == 0 { &body[..3] } else { &body })
+                .await
+                .unwrap();
+            socket.shutdown().await.unwrap();
+        }
+    });
+    let client = Client::new(&Default::default()).unwrap();
+    let data = cached_chunk(&client, &download, &part, dir.path())
+        .await
+        .unwrap();
+    server.await.unwrap();
+    assert_eq!(data, b"verified data");
+    assert_eq!(read_cached_chunk(&part, dir.path()).unwrap().unwrap(), data);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+#[tokio::test]
+async fn one_large_file_uses_overlapping_range_requests() {
+    const SEG: usize = 2 << 20;
+    const SIZE: usize = 4 * SEG;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/large", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let mut workers = tokio::task::JoinSet::new();
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+        for i in 0..5 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let gate = barrier.clone();
+            workers.spawn(async move {
+                let mut headers=Vec::new();
+                while !headers.ends_with(b"\r\n\r\n"){headers.push(socket.read_u8().await.unwrap());}
+                let headers=String::from_utf8(headers).unwrap().to_ascii_lowercase();
+                if i==0{
+                    assert!(headers.starts_with("head "));
+                    socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {SIZE}\r\nAccept-Ranges: bytes\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+                    return;
+                }
+                let range=headers.lines().find_map(|l|l.strip_prefix("range: bytes=")).unwrap();
+                let (start,end)=range.split_once('-').unwrap();
+                let start=start.parse::<usize>().unwrap();
+                assert_eq!(end.parse::<usize>().unwrap(),start+SEG-1);
+                // 先收到两个不同请求再发送第一段，串行实现会超时。
+                if i<=2 {gate.wait().await;}
+                socket.write_all(format!("HTTP/1.1 206 Partial Content\r\nContent-Length: {SEG}\r\nContent-Range: bytes {range}/{SIZE}\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+                socket.write_all(&vec![(start/SEG) as u8;SEG]).await.unwrap();
+            });
+        }
+        while let Some(result) = workers.join_next().await {
+            result.unwrap();
+        }
+    });
+    let client = Client::new(&Default::default()).unwrap();
+    let path = tokio::time::timeout(
+        Duration::from_secs(10),
+        client.fetch(&url, Some(SIZE as u64), None, |_| {}),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    server.await.unwrap();
+    let data = fs::read(&path).unwrap();
+    assert_eq!(data.len(), SIZE);
+    for (index, part) in data.chunks(SEG).enumerate() {
+        assert!(part.iter().all(|&b| b == index as u8));
+    }
 }

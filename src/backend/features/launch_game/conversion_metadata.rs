@@ -1,12 +1,12 @@
 //! HoyoPlay 渠道信息与 Sophon 主包清单。
 
 use std::fs;
-use std::io::Cursor;
 use std::path::Path;
 
+use super::game_download::GameClient as Client;
 use md5::{Digest, Md5};
 use prost::Message;
-use reqwest::{Client, RequestBuilder};
+use reqwest::RequestBuilder;
 use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::backend::core::hoyolab::HoyolabResponse;
@@ -94,6 +94,7 @@ pub(super) async fn channel_resources(
     // B 服主包归属国服，但渠道资源使用 B 服的 launcher/game ID。
     let request = |endpoint| {
         client
+            .http
             .get(format!("{}/{endpoint}", profile.region.connect))
             .query(&[
                 ("game_ids[]", profile.game),
@@ -141,28 +142,49 @@ pub(super) async fn game_build(
     installed_version: Option<&str>,
     cache: &Path,
 ) -> AppResult<Build> {
+    package_build(client, region, installed_version, cache, false, &[]).await
+}
+
+pub(super) async fn package_build(
+    client: &Client,
+    region: &Region,
+    installed_version: Option<&str>,
+    cache: &Path,
+    predownload: bool,
+    languages: &[String],
+) -> AppResult<Build> {
     let branches: BranchResponse = api(client
+        .http
         .get(format!("{}/getGameBranches", region.connect))
         .query(&[
             ("game_ids[]", region.game),
             ("launcher_id", region.launcher),
         ]))
     .await?;
-    let branch = branches
+    let game = branches
         .game_branches
         .into_iter()
         .find(|item| item.game.id == region.game)
-        .ok_or_else(|| AppError::not_found("未获取到对应游戏的主分支"))?
-        .main;
+        .ok_or_else(|| AppError::not_found("未获取到对应游戏的主分支"))?;
+    let branch = if predownload {
+        game.pre_download
+            .filter(|b| !b.tag.is_empty() && b.tag != game.main.tag)
+            .ok_or_else(|| AppError::not_found("当前暂无可用的预下载版本"))?
+    } else {
+        game.main
+    };
 
     let tag = installed_version.unwrap_or(&branch.tag);
-    let response: BuildResponse = api(client.get(region.downloader).query(&[
+    let mut request = client.http.get(region.downloader).query(&[
         ("branch", branch.branch.as_str()),
         ("package_id", branch.package_id.as_str()),
         ("password", branch.password.as_str()),
-        ("tag", tag),
-    ]))
-    .await?;
+    ]);
+    // HoyoPlay 的预下载分支不接受 tag 参数，仍须校验返回的版本。
+    if !predownload {
+        request = request.query(&[("tag", tag)]);
+    }
+    let response: BuildResponse = api(request).await?;
     if tag != response.tag {
         return Err(AppError::internal(format!(
             "Sophon 返回版本 {}，请求版本为 {tag}",
@@ -170,19 +192,39 @@ pub(super) async fn game_build(
         )));
     }
 
-    let mut manifests = response
-        .manifests
-        .into_iter()
-        .filter(|item| item.matching_field == "game");
-    let meta = manifests
-        .next()
-        .ok_or_else(|| AppError::not_found("Sophon 未返回游戏主清单"))?;
-    if manifests.next().is_some() || !valid_md5(&meta.manifest.checksum) {
-        return Err(AppError::internal(
-            "Sophon 游戏主清单不唯一或缺少有效校验值",
-        ));
+    let mut assets = Vec::new();
+    let mut chunks: Option<Download> = None;
+    for field in std::iter::once("game").chain(languages.iter().map(String::as_str)) {
+        let mut matching = response
+            .manifests
+            .iter()
+            .filter(|item| item.matching_field == field);
+        let meta = matching
+            .next()
+            .ok_or_else(|| AppError::not_found(format!("缺少 {field} 资源清单")))?;
+        if matching.next().is_some() || !valid_md5(&meta.manifest.checksum) {
+            return Err(AppError::internal(format!(
+                "{field} 资源清单重复或校验值无效"
+            )));
+        }
+        if chunks.as_ref().is_some_and(|d| d != &meta.chunk_download) {
+            return Err(AppError::internal("语音包与主包下载源不一致"));
+        }
+        chunks = Some(meta.chunk_download.clone());
+        assets.extend(load_manifest(client, cache, meta).await?);
     }
+    Ok(Build {
+        tag: response.tag,
+        chunks: chunks.expect("至少有游戏主包"),
+        assets,
+    })
+}
 
+async fn load_manifest(
+    client: &Client,
+    cache: &Path,
+    meta: &ManifestMeta,
+) -> AppResult<Vec<Asset>> {
     // 每次在线确认 build 和清单身份，只复用内容校验通过的缓存。
     let checksum = meta.manifest.checksum.to_ascii_lowercase();
     let key = hex::encode(Md5::digest(meta.manifest.id.as_bytes()));
@@ -194,24 +236,21 @@ pub(super) async fn game_build(
         assets
     } else {
         let compressed = client
-            .get(meta.manifest_download.url(&meta.manifest.id)?)
-            .send()
-            .await?
-            .error_for_status()?
-            .bytes()
+            .fetch(
+                &meta.manifest_download.url(&meta.manifest.id)?,
+                None,
+                None,
+                |_| {},
+            )
             .await?;
-        let raw = zstd::stream::decode_all(Cursor::new(compressed))?;
+        let raw = zstd::stream::decode_all(fs::File::open(&compressed)?)?;
         let assets = decode_manifest(&raw, &checksum)?;
         if let Err(error) = fs::create_dir_all(cache).and_then(|()| fs::write(&path, raw)) {
             log::warn!("无法写入 Sophon 清单缓存 {}：{error}", path.display());
         }
         assets
     };
-    Ok(Build {
-        tag: response.tag,
-        chunks: meta.chunk_download,
-        assets,
-    })
+    Ok(assets)
 }
 
 async fn api<T: DeserializeOwned>(request: RequestBuilder) -> AppResult<T> {
@@ -291,6 +330,7 @@ struct GameId {
 struct GameBranch {
     game: GameId,
     main: Branch,
+    pre_download: Option<Branch>,
 }
 
 #[derive(Deserialize)]
@@ -321,7 +361,7 @@ struct ManifestId {
     checksum: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 pub(super) struct Download {
     url_prefix: String,
     #[serde(default)]

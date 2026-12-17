@@ -7,6 +7,7 @@ import SegmentedControl from '../components/SegmentedControl.vue';
 import DataTable from '../components/DataTable.vue';
 import ModalDialog from '../components/ModalDialog.vue';
 import CachedImg from '../components/CachedImg.vue';
+import AppIcon from '../components/AppIcon.vue';
 
 const archives = ref([]);
 const selectedUid = ref(appState.activeGameUid || '');
@@ -15,6 +16,7 @@ const items = ref([]);
 const tab = ref('overview');
 const showRefreshModal = ref(false);
 const showRefreshMenu = ref(false);
+const refreshWrapRef = ref(null);
 const refreshMode = ref('sToken');
 const pendingFullRefresh = ref(false);
 const showUigfModal = ref(false);
@@ -27,50 +29,21 @@ const animatedTotalCount = ref(0);
 const animatedPoolTotals = ref({});
 const newlyAddedFiveIds = ref(new Set());
 
-const REFRESH_HOVER_DELAY_MS = 2000;
-const REFRESH_MENU_CLOSE_DELAY_MS = 220;
-let refreshHoverTimer = null;
-let refreshMenuCloseTimer = null;
-
-function clearRefreshMenuTimers() {
-  if (refreshHoverTimer) {
-    clearTimeout(refreshHoverTimer);
-    refreshHoverTimer = null;
-  }
-  if (refreshMenuCloseTimer) {
-    clearTimeout(refreshMenuCloseTimer);
-    refreshMenuCloseTimer = null;
-  }
-}
-
-function onRefreshWrapMouseEnter() {
-  if (refreshing.value) return;
-  if (refreshMenuCloseTimer) {
-    clearTimeout(refreshMenuCloseTimer);
-    refreshMenuCloseTimer = null;
-  }
-  if (showRefreshMenu.value || refreshHoverTimer) return;
-  refreshHoverTimer = setTimeout(() => {
-    refreshHoverTimer = null;
-    if (!refreshing.value) {
-      showRefreshMenu.value = true;
-    }
-  }, REFRESH_HOVER_DELAY_MS);
-}
-
-function onRefreshWrapMouseLeave() {
-  if (refreshHoverTimer) {
-    clearTimeout(refreshHoverTimer);
-    refreshHoverTimer = null;
-  }
+function onDocumentPointerDown(event) {
   if (!showRefreshMenu.value) return;
-  if (refreshMenuCloseTimer) {
-    clearTimeout(refreshMenuCloseTimer);
-  }
-  refreshMenuCloseTimer = setTimeout(() => {
-    refreshMenuCloseTimer = null;
+  if (refreshWrapRef.value && refreshWrapRef.value.contains(event.target)) return;
+  showRefreshMenu.value = false;
+}
+
+function onDocumentKeydown(event) {
+  if (event.key === 'Escape' && showRefreshMenu.value) {
     showRefreshMenu.value = false;
-  }, REFRESH_MENU_CLOSE_DELAY_MS);
+  }
+}
+
+function toggleRefreshMenu() {
+  if (refreshing.value) return;
+  showRefreshMenu.value = !showRefreshMenu.value;
 }
 
 const liveHighlights = computed(() => {
@@ -105,9 +78,13 @@ function animateCounts(targetTotal, targetPools) {
     targetPoolMap[pool.gachaType] = pool.total || 0;
   }
 
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   const unchanged =
-    startTotal === targetTotal &&
-    targetPools.every((pool) => (startPools[pool.gachaType] ?? 0) === (pool.total || 0));
+    prefersReduced ||
+    (startTotal === targetTotal &&
+      targetPools.every((pool) => (startPools[pool.gachaType] ?? 0) === (pool.total || 0)));
   if (unchanged) {
     animatedTotalCount.value = targetTotal;
     animatedPoolTotals.value = targetPoolMap;
@@ -151,10 +128,17 @@ watch(
   { immediate: true },
 );
 
+onMounted(() => {
+  loadArchiveData();
+  document.addEventListener('pointerdown', onDocumentPointerDown);
+  document.addEventListener('keydown', onDocumentKeydown);
+});
+
 onUnmounted(() => {
   cancelCountAnimation();
   stopCardsDrag();
-  clearRefreshMenuTimers();
+  document.removeEventListener('pointerdown', onDocumentPointerDown);
+  document.removeEventListener('keydown', onDocumentKeydown);
   if (newHighlightTimer) {
     clearTimeout(newHighlightTimer);
     newHighlightTimer = null;
@@ -195,7 +179,6 @@ async function loadArchiveData() {
   }
 }
 
-onMounted(loadArchiveData);
 watch(selectedUid, () => {
   if (!refreshing.value) {
     loadArchiveData();
@@ -268,7 +251,6 @@ async function runRefreshAttempt(mode, url = null, full = false) {
 
 async function refreshWithMode(mode, url = null, full = false) {
   if (refreshing.value) return;
-  clearRefreshMenuTimers();
   showRefreshMenu.value = false;
   refreshing.value = true;
   try {
@@ -283,7 +265,6 @@ async function refreshWithMode(mode, url = null, full = false) {
 
 async function runAutoRefresh(full = false) {
   if (refreshing.value) return;
-  clearRefreshMenuTimers();
   showRefreshMenu.value = false;
   refreshing.value = true;
   let fallbackToManual = false;
@@ -313,7 +294,6 @@ async function runAutoRefresh(full = false) {
 }
 
 function selectRefreshMethod(mode, full = false) {
-  clearRefreshMenuTimers();
   showRefreshMenu.value = false;
   if (mode === 'manualUrl') {
     refreshMode.value = 'manualUrl';
@@ -396,35 +376,37 @@ function handleCardsPointerDown(e) {
           </option>
           <option v-for="a in archives" :key="a.uid" :value="a.uid">{{ a.uid }} ({{ a.itemCount }} 抽)</option>
         </select>
-        <div
-          class="gacha-refresh-wrap"
-          @mouseenter="onRefreshWrapMouseEnter"
-          @mouseleave="onRefreshWrapMouseLeave"
-        >
-          <button
-            type="button"
-            class="btn btn-primary"
-            :disabled="refreshing"
-            @click="runAutoRefresh(false)"
-            @contextmenu.prevent="runAutoRefresh(true)"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              width="14"
-              height="14"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              :class="['gacha-refresh-icon', { 'anim-spin': refreshing }]"
-              aria-hidden="true"
+        <div ref="refreshWrapRef" class="gacha-refresh-wrap">
+          <div class="gacha-refresh-split">
+            <button
+              type="button"
+              class="btn btn-primary has-leading-icon gacha-refresh-main"
+              :disabled="refreshing"
+              title="点击刷新祈愿记录（右键全量刷新）"
+              @click="runAutoRefresh(false)"
+              @contextmenu.prevent="runAutoRefresh(true)"
             >
-              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-              <polyline points="21 3 21 9 15 9" />
-            </svg>
-            <span>{{ refreshing ? '刷新中...' : '刷新祈愿' }}</span>
-          </button>
+              <AppIcon
+                name="refresh"
+                :size="14"
+                :stroke-width="2"
+                :class="['gacha-refresh-icon', { 'anim-spin': refreshing }]"
+              />
+              <span>{{ refreshing ? '刷新中...' : '刷新祈愿' }}</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary gacha-refresh-caret"
+              :disabled="refreshing"
+              aria-haspopup="menu"
+              :aria-expanded="showRefreshMenu ? 'true' : 'false'"
+              aria-label="选择刷新方式"
+              title="选择刷新方式"
+              @click="toggleRefreshMenu"
+            >
+              <AppIcon name="chevron-down" :size="13" :stroke-width="2" />
+            </button>
+          </div>
 
           <Transition name="gacha-menu-fade">
             <div v-if="showRefreshMenu && !refreshing" class="gacha-refresh-menu" role="menu">
@@ -479,8 +461,17 @@ function handleCardsPointerDown(e) {
     />
 
     <div
-      v-if="tab === 'overview'"
-      :class="['gacha-cards-row', 'stagger-grid', { 'is-dragging': isDraggingCards }]"
+      v-if="tab === 'overview' && currentPools.length === 0"
+      class="card empty-state"
+    >
+      <AppIcon name="inbox" :size="32" :stroke-width="1.5" class="empty-state-icon" />
+      <strong>暂无祈愿记录</strong>
+      <small>点击右上角「刷新祈愿」同步数据，或导入 UIGF 档案。</small>
+    </div>
+
+    <div
+      v-else-if="tab === 'overview'"
+      :class="['gacha-cards-row', { 'is-dragging': isDraggingCards }]"
       @pointerdown="handleCardsPointerDown"
     >
       <section
@@ -498,12 +489,12 @@ function handleCardsPointerDown(e) {
       >
         <div class="gacha-pool-head">
           <strong>{{ p.name }}</strong>
-          <small v-if="p.dateRange" style="color: var(--text-muted)">{{ p.dateRange }}</small>
+          <small v-if="p.dateRange" class="gacha-date-range">{{ p.dateRange }}</small>
         </div>
 
-        <div style="display: flex; align-items: baseline; gap: 6px">
+        <div class="gacha-total-row">
           <span class="gacha-pool-total">{{ getPoolDisplayTotal(p) }}</span>
-          <small style="color: var(--text-secondary)">抽</small>
+          <small class="gacha-total-unit">抽</small>
         </div>
 
         <div class="gacha-pity-pair">
@@ -553,7 +544,7 @@ function handleCardsPointerDown(e) {
               :src="item.icon"
               :alt="item.name"
               :placeholder="(item.name || '?').slice(0, 1)"
-              class="gacha-five-avatar"
+              class="gacha-five-avatar content-image"
               loading="lazy"
             />
             <span v-else class="gacha-five-avatar">{{ (item.name || '?').slice(0, 1) }}</span>
@@ -561,7 +552,7 @@ function handleCardsPointerDown(e) {
             <span class="gacha-five-pity">{{ item.pity }}</span>
           </div>
         </div>
-        <div v-else class="inset" style="padding: 12px; text-align: center; color: var(--text-muted); font-size: 12px">
+        <div v-else class="inset gacha-empty-five">
           暂无五星记录
         </div>
       </section>
@@ -585,7 +576,7 @@ function handleCardsPointerDown(e) {
     </div>
 
     <ModalDialog v-model="showRefreshModal" title="刷新祈愿记录">
-      <div style="display: flex; flex-direction: column; gap: 12px">
+      <div class="gacha-modal-stack">
         <SegmentedControl
           v-model="refreshMode"
           :options="[
@@ -594,7 +585,7 @@ function handleCardsPointerDown(e) {
             { value: 'manualUrl', label: '链接输入' },
           ]"
         />
-        <p style="font-size: 12px; color: var(--text-secondary)">
+        <p class="gacha-modal-hint">
           <template v-if="refreshMode === 'webCache'">自动读取本地游戏网页缓存中的祈愿记录链接。</template>
           <template v-else-if="refreshMode === 'sToken'">使用当前已登录账号的 SToken 自动获取祈愿记录。</template>
           <template v-else>手动粘贴包含 authkey 的祈愿记录 URL。</template>
@@ -621,7 +612,7 @@ function handleCardsPointerDown(e) {
     </ModalDialog>
 
     <ModalDialog v-model="showUigfModal" title="UIGF 导入 / 导出">
-      <div style="display: flex; flex-direction: column; gap: 12px">
+      <div class="gacha-modal-stack">
         <SegmentedControl
           v-model="uigfAction"
           :options="[
@@ -667,17 +658,48 @@ function handleCardsPointerDown(e) {
   width: 32%;
   border-radius: var(--radius-pill);
   background: linear-gradient(90deg, transparent, var(--accent), #9de4ff, transparent);
-  animation: gacha-bar-slide 1.15s ease-in-out infinite;
+  animation: gacha-bar-slide 1.15s linear infinite;
 }
 
 .gacha-pool-card {
   position: relative;
-  transition: border-color var(--dur-normal) var(--ease-out), box-shadow var(--dur-normal) var(--ease-out);
+  transition: background-color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out;
 }
 
 .gacha-pool-card.is-active-pool {
-  border-color: var(--accent-border);
-  box-shadow: 0 0 0 1px var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent-border), 0 0 0 3px var(--accent-soft);
+}
+
+.gacha-date-range {
+  color: var(--text-muted);
+}
+
+.gacha-total-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.gacha-total-unit {
+  color: var(--text-secondary);
+}
+
+.gacha-empty-five {
+  padding: 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.gacha-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gacha-modal-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .gacha-live-strip {
@@ -704,22 +726,6 @@ function handleCardsPointerDown(e) {
   flex-shrink: 0;
 }
 
-.gacha-pool-card.is-refreshing::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    110deg,
-    transparent 30%,
-    rgba(105, 201, 241, 0.08) 50%,
-    transparent 70%
-  );
-  background-size: 200% 100%;
-  animation: shimmer 1.4s ease-in-out infinite;
-  pointer-events: none;
-  z-index: 2;
-}
-
 .gacha-pool-total {
   font-variant-numeric: tabular-nums;
 }
@@ -729,16 +735,34 @@ function handleCardsPointerDown(e) {
   display: inline-flex;
 }
 
+.gacha-refresh-split {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.gacha-refresh-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.gacha-refresh-caret {
+  width: 26px;
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid color-mix(in srgb, var(--on-accent) 24%, transparent);
+}
+
 .gacha-refresh-menu {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
   min-width: 148px;
   padding: 6px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-menu);
   background: var(--bg-sidebar-expanded, var(--bg-card));
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-lg);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-overlay);
   backdrop-filter: blur(20px) saturate(140%);
   -webkit-backdrop-filter: blur(20px) saturate(140%);
   display: flex;
@@ -752,44 +776,64 @@ function handleCardsPointerDown(e) {
   width: 100%;
   padding: 7px 10px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--text-primary);
   font-size: 13px;
   text-align: left;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out);
+  transition: background-color 100ms ease-out;
 }
 
-.gacha-refresh-menu-item:hover {
-  background: var(--sidebar-item-hover-bg, rgba(255, 255, 255, 0.08));
+@media (hover: hover) {
+  .gacha-refresh-menu-item:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.gacha-refresh-menu-item:active {
+  background: var(--surface-active);
 }
 
 .gacha-menu-fade-enter-active {
-  transition:
-    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 200ms ease-out;
 }
 
 .gacha-menu-fade-leave-active {
-  transition:
-    opacity 160ms var(--ease-out),
-    transform 160ms var(--ease-out);
+  transition: opacity 150ms ease-out;
 }
 
 .gacha-menu-fade-enter-from,
 .gacha-menu-fade-leave-to {
   opacity: 0;
-  transform: translateY(-8px) scale(0.92);
 }
 
-.pity-pill-bar,
-.gacha-five-bar {
-  transition: width 420ms var(--ease-out);
+@media (prefers-reduced-motion: no-preference) {
+  .gacha-menu-fade-enter-active {
+    transition:
+      opacity 250ms var(--ease-spring),
+      transform 250ms var(--ease-spring);
+  }
+
+  .gacha-menu-fade-leave-active {
+    transition:
+      opacity 150ms ease-out,
+      transform 150ms ease-out;
+  }
+
+  .gacha-menu-fade-enter-from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+
+  .gacha-menu-fade-leave-to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
 }
 
 .gacha-five-row.is-new {
-  animation: gacha-new-five 2s var(--ease-out);
+  animation: gacha-new-five 1.8s ease-out;
 }
 
 @keyframes gacha-bar-slide {

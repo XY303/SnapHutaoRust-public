@@ -55,20 +55,16 @@ fn manifest_path(ctx: &CoreContext) -> PathBuf {
     ctx.paths().metadata_dir.join("manifest.json")
 }
 
-/// 元数据同步流程。建议步骤：
-/// 1. 下载远端清单，与本地 `manifest.json` 比对出需要更新的文件；
-/// 2. 逐个下载并校验，期间调用 `reporter.progress` 汇报进度；
-/// 3. 全部成功后写回 `manifest.json`。
 async fn sync_metadata(ctx: Arc<CoreContext>, reporter: TaskReporter) -> AppResult<()> {
-    reporter.progress(0.1, Some("正在检查胡桃源元数据更新"));
+    reporter.progress(0.1, Some("正在检查本地资源索引"));
     if let Some(gacha) = ctx.app().try_state::<GachaLogService>() {
         let updated = gacha.update_icon_metadata_if_needed().await?;
         reporter.progress(
             1.0,
             Some(if updated {
-                "元数据已更新"
+                "本地资源索引已更新"
             } else {
-                "本地元数据已是最新，无需更新"
+                "本地资源索引未变化"
             }),
         );
     } else {

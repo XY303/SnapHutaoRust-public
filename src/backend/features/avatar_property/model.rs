@@ -46,9 +46,12 @@ pub struct Reliquary {
     pub icon: String,
     pub position: u8,
     pub level: u32,
+    pub set_name: String,
+    pub position_name: String,
+    pub rarity: u8,
     pub main_property: PropertyValue,
     pub sub_properties: Vec<PropertyValue>,
-    pub score: Option<f32>,
+    pub score: Option<f64>,
 }
 
 /// 天赋等级。
@@ -66,8 +69,14 @@ pub struct SkillLevel {
 #[serde(rename_all = "camelCase")]
 pub struct AvatarDetail {
     pub summary: AvatarSummary,
+    /// 官方立绘。历史快照或未提供立绘时为空。
+    #[serde(default)]
+    pub image: String,
     pub properties: Vec<PropertyValue>,
     pub weapon: Option<EquippedWeapon>,
     pub reliquaries: Vec<Reliquary>,
     pub skills: Vec<SkillLevel>,
+    pub total_score: Option<f64>,
+    pub recommended_sub_properties: Vec<String>,
+    pub refreshed_at: i64,
 }

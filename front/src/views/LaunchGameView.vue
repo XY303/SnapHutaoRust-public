@@ -8,6 +8,8 @@ import SettingRow from '../components/SettingRow.vue';
 import SettingExpander from '../components/SettingExpander.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
 import ModalDialog from '../components/ModalDialog.vue';
+import GamePackageModal from '../components/GamePackageModal.vue';
+import AppIcon from '../components/AppIcon.vue';
 import {
   createConversionState,
   applyConversionProgress,
@@ -82,6 +84,16 @@ const progressMessage = computed(() => {
 });
 const showConvert = ref(false);
 const showPathModal = ref(false);
+const showPackageModal = ref(false);
+const packageModalRef = ref(null);
+const packageActivity = ref({
+  running: false,
+  kind: 'install',
+  phase: null,
+  percent: null,
+  label: '',
+});
+const packageRunning = computed(() => packageActivity.value.running);
 
 const activeAcc = computed(() =>
   appState.gameAccounts.find((a) => a.uid === appState.activeGameUid) || appState.gameAccounts[0] || null
@@ -188,7 +200,7 @@ async function confirmIslandWarn2() {
 }
 
 async function launchGame() {
-  if (launching.value || converting.value) return;
+  if (launching.value || converting.value || packageRunning.value) return;
   launching.value = true;
   let autoConverted = false;
   try {
@@ -238,7 +250,7 @@ function openConvertModal() {
 }
 
 async function convertChannel() {
-  if (converting.value) return;
+  if (converting.value || packageRunning.value) return;
   converting.value = true;
   conversionState.value = createConversionState();
   conversionState.value.outcome = 'running';
@@ -261,6 +273,27 @@ async function convertChannel() {
     converting.value = false;
   }
 }
+
+function openPackageModal(requestedKind = null) {
+  packageModalRef.value?.open(requestedKind);
+  showPackageModal.value = true;
+}
+
+function onPackageActivityChange(activity) {
+  packageActivity.value = {
+    running: Boolean(activity?.running),
+    kind: activity?.kind || 'install',
+    phase: activity?.phase || null,
+    percent: typeof activity?.percent === 'number' ? activity.percent : null,
+    label: activity?.label || '',
+  };
+}
+
+async function onPackageCompleted(kind) {
+  if (kind === 'install' || kind === 'update') {
+    await loadGameInfo();
+  }
+}
 </script>
 
 <template>
@@ -271,32 +304,100 @@ async function convertChannel() {
       :subtitle="`当前账号：${activeAcc ? `${activeAcc.name} (${activeAcc.server})` : '未登录'} · 当前渠道：${channelLabel}`"
     >
       <template #actions>
-        <button type="button" class="btn" :disabled="converting" @click="pickGamePath">设置游戏路径</button>
-        <button type="button" class="btn" @click="openConvertModal">多区服 / 渠道转换</button>
+        <button type="button" class="btn" :disabled="converting || packageRunning" @click="pickGamePath">
+          设置游戏路径
+        </button>
         <button
           type="button"
-          :class="['btn', 'btn-primary', { 'shimmer-loading shimmer-loading-bright': launching }]"
-          :disabled="converting || launching"
+          :class="['btn', 'has-leading-icon', { 'shimmer-loading': packageRunning }]"
+          :disabled="(converting || launching) && !packageRunning"
+          @click="openPackageModal()"
+        >
+          <AppIcon name="download" :size="14" :stroke-width="2" />
+          <span>{{ packageRunning ? packageActivity.label : '下载 / 预下载' }}</span>
+        </button>
+        <button type="button" class="btn" :disabled="packageRunning" @click="openConvertModal">
+          多区服 / 渠道转换
+        </button>
+        <button
+          type="button"
+          :class="['btn', 'btn-primary', 'has-leading-icon', { 'shimmer-loading shimmer-loading-bright': launching }]"
+          :disabled="converting || launching || packageRunning"
           @click="launchGame"
         >
-          {{ launching ? '正在启动...' : '▶ 启动游戏' }}
+          <AppIcon name="play" :size="13" :stroke-width="2" filled play-optical />
+          <span>{{ launching ? '正在启动...' : '启动游戏' }}</span>
         </button>
       </template>
     </PageHeader>
 
     <SettingExpander
-      icon="📦"
+      icon="package"
       title="游戏资源与安装信息"
-      :description="installation ? `${installation.path} (v${installation.version || '未知'})` : '未检测到游戏安装路径，请点击右上角设置'"
+      :description="installation ? `${installation.path} (v${installation.version || '未知'})` : '未检测到游戏安装路径，请点击右上角设置或下载安装'"
       default-expanded
     >
       <SettingRow title="当前渠道识别" :description="channelLabel">
-        <button type="button" class="btn btn-sm" @click="loadGameInfo">重新检测</button>
+        <button type="button" class="btn btn-sm" :disabled="packageRunning" @click="loadGameInfo">
+          重新检测
+        </button>
+      </SettingRow>
+      <SettingRow
+        title="下载与安装游戏"
+        :description="packageRunning && packageActivity.kind === 'install' ? packageActivity.label : '选择空目录与区服渠道，下载安装完整原神客户端及语音包'"
+      >
+        <button
+          type="button"
+          class="btn btn-sm"
+          :disabled="converting || launching || (packageRunning && packageActivity.kind !== 'install')"
+          @click="openPackageModal('install')"
+        >
+          {{ packageRunning && packageActivity.kind === 'install' ? '查看进度' : '下载安装' }}
+        </button>
+      </SettingRow>
+      <SettingRow
+        title="更新与预下载"
+        :description="
+          packageRunning && packageActivity.kind !== 'install'
+            ? packageActivity.label
+            : installation
+              ? `针对当前客户端（${channelLabel} · v${installation.version || '未知'}）检查版本更新或预下载下版本资源`
+              : '需先检测到游戏路径或完成安装后方可使用'
+        "
+      >
+        <div class="launch-row-actions">
+          <button
+            type="button"
+            class="btn btn-sm"
+            :disabled="
+              converting ||
+              launching ||
+              (!packageRunning && !installation?.path) ||
+              (packageRunning && packageActivity.kind !== 'update')
+            "
+            @click="openPackageModal('update')"
+          >
+            {{ packageRunning && packageActivity.kind === 'update' ? '查看进度' : '更新游戏' }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            :disabled="
+              converting ||
+              launching ||
+              (!packageRunning && !installation?.path) ||
+              (packageRunning && packageActivity.kind !== 'predownload')
+            "
+            @click="openPackageModal('predownload')"
+          >
+            {{ packageRunning && packageActivity.kind === 'predownload' ? '查看进度' : '预下载' }}
+          </button>
+        </div>
       </SettingRow>
     </SettingExpander>
 
     <SettingExpander
-      icon="⚙"
+      icon="sliders"
       title="启动参数与高级选项"
       description="无边框窗口、全屏与帧率配置"
       default-expanded
@@ -331,7 +432,7 @@ async function convertChannel() {
     </SettingExpander>
 
     <SettingExpander
-      icon="✨"
+      icon="sparkles"
       title="注入优化"
       :class="{ 'island-expander-danger': !islandStatus.connected || Boolean(islandError) }"
       :description="islandError ? `运行异常：${islandError}` : (islandStatus.connected ? `已连接 (PID: ${islandStatus.pid}${islandStatus.uid ? ` · UID: ${islandStatus.uid}` : ''})` : '危险功能可能导致封号请谨慎使用')"
@@ -359,8 +460,7 @@ async function convertChannel() {
           type="number"
           min="30"
           max="360"
-          class="input"
-          style="width: 96px"
+          class="input launch-num-input"
           @change="saveOptions"
         />
       </SettingRow>
@@ -374,8 +474,7 @@ async function convertChannel() {
           min="10"
           max="120"
           step="1"
-          class="input"
-          style="width: 96px"
+          class="input launch-num-input"
           @change="saveOptions"
         />
       </SettingRow>
@@ -429,12 +528,11 @@ async function convertChannel() {
     </ModalDialog>
 
     <ModalDialog v-model="showConvert" title="多区服 / 渠道转换" wide>
-      <p style="margin-bottom: 5px">支持在国服官服 (Official)、国服 B 服 (Bilibili) 与国际服 (Global) 之间切换配置与差异资源。</p>
+      <p class="convert-intro">支持在国服官服 (Official)、国服 B 服 (Bilibili) 与国际服 (Global) 之间切换配置与差异资源。</p>
       <select
         v-if="!converting && visiblePhases.length === 0"
         v-model="targetChannel"
-        class="select"
-        style="width: 100%"
+        class="select convert-channel-select"
       >
         <option value="official">国服官服 · 天空岛 (Official)</option>
         <option value="bilibili">国服 B 服 · 世界树 (Bilibili)</option>
@@ -537,27 +635,36 @@ async function convertChannel() {
       </template>
     </ModalDialog>
 
-    <ModalDialog v-model="showIslandWarn1" title="⚠️ 风险警告（1/2）">
+    <ModalDialog v-model="showIslandWarn1" title="风险警告（1/2）">
       <p class="island-warn-text">
         注入优化会向游戏进程注入第三方动态链接库（UnlockerIsland DLL）并修改运行时内存行为，可能违反游戏服务条款并<strong>导致账号封禁</strong>。
       </p>
-      <p style="margin-top: 8px">是否确认了解上述封禁风险并继续？</p>
+      <p class="island-warn-sub">是否确认了解上述封禁风险并继续？</p>
       <template #footer="{ close }">
         <button type="button" class="btn" @click="close">取消</button>
         <button type="button" class="btn btn-danger" @click="confirmIslandWarn1">我已知晓风险，继续</button>
       </template>
     </ModalDialog>
 
-    <ModalDialog v-model="showIslandWarn2" title="⚠️ 免责声明（2/2）">
+    <ModalDialog v-model="showIslandWarn2" title="免责声明（2/2）">
       <p class="island-warn-text">
         启用本功能即表示您完全理解并自愿承担因使用注入优化而产生的一切后果（包括但不限于账号封禁、数据异常或游戏崩溃）。
       </p>
-      <p style="margin-top: 8px">本项目及开发者不对任何因使用该功能造成的损失承担任何责任。</p>
+      <p class="island-warn-sub">本项目及开发者不对任何因使用该功能造成的损失承担任何责任。</p>
       <template #footer="{ close }">
         <button type="button" class="btn" @click="close">取消</button>
         <button type="button" class="btn btn-danger" @click="confirmIslandWarn2">同意免责声明并启用</button>
       </template>
     </ModalDialog>
+
+    <GamePackageModal
+      ref="packageModalRef"
+      v-model="showPackageModal"
+      :installation="installation"
+      :busy="converting || launching"
+      @activity-change="onPackageActivityChange"
+      @completed="onPackageCompleted"
+    />
   </div>
 </template>
 
@@ -569,6 +676,28 @@ async function convertChannel() {
 .island-warn-text {
   color: var(--danger);
   line-height: 1.6;
+}
+
+.island-warn-sub {
+  margin-top: 8px;
+}
+
+.launch-num-input {
+  width: 96px;
+}
+
+.launch-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.convert-intro {
+  margin-bottom: 5px;
+}
+
+.convert-channel-select {
+  width: 100%;
 }
 .convert-status-banner {
   margin-top: 6px;
@@ -595,6 +724,7 @@ async function convertChannel() {
   margin-top: 6px;
   max-height: 360px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -724,7 +854,7 @@ async function convertChannel() {
 
 .progress-fill.indeterminate {
   width: 38%;
-  animation: convert-indeterminate 1.2s ease-in-out infinite;
+  animation: convert-indeterminate 1.2s linear infinite;
 }
 
 @keyframes convert-indeterminate {

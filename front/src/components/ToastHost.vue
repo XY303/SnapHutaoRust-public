@@ -8,9 +8,15 @@ import {
   pauseNotificationCollapse,
   resumeNotificationCollapse,
 } from '../stores/appStore.js';
+import AppIcon from './AppIcon.vue';
 
 const route = useRoute();
-const badgeMap = { success: '✓', warning: '!', danger: '×', info: 'i' };
+const iconMap = {
+  success: 'check',
+  warning: 'alert-triangle',
+  danger: 'alert-circle',
+  info: 'info',
+};
 
 function toneClass(tone) {
   return tone === 'info' ? 'badge-accent' : `badge-${tone}`;
@@ -45,12 +51,10 @@ const count = computed(() => appState.toasts.length);
           type="button"
           class="notify-square"
           :title="`展开通知 (${count})`"
+          :aria-label="`展开通知 (${count})`"
           @click="appState.notificationCollapsed = false"
         >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-          </svg>
+          <AppIcon name="bell" :size="18" :stroke-width="2" />
           <span class="notify-square-badge">{{ count }}</span>
         </button>
 
@@ -66,9 +70,7 @@ const count = computed(() => appState.toasts.length);
               <span class="notify-dot" />
               <strong class="notify-title">通知 ({{ count }})</strong>
               <span class="notify-chevron" aria-hidden="true">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4 6l4 4 4-4" />
-                </svg>
+                <AppIcon name="chevron-down" :size="13" :stroke-width="2" />
               </span>
             </button>
             <button
@@ -87,7 +89,9 @@ const count = computed(() => appState.toasts.length);
               :key="t.id"
               class="notify-item"
             >
-              <span :class="['badge', toneClass(t.tone)]">{{ badgeMap[t.tone] || 'i' }}</span>
+              <span :class="['badge', 'notify-tone-badge', toneClass(t.tone)]" aria-hidden="true">
+                <AppIcon :name="iconMap[t.tone] || 'info'" :size="12" :stroke-width="2.5" />
+              </span>
               <div class="notify-body">
                 <span class="notify-msg">{{ t.message }}</span>
                 <small v-if="t.time" class="notify-time">{{ t.time }}</small>
@@ -96,9 +100,10 @@ const count = computed(() => appState.toasts.length);
                 type="button"
                 class="notify-dismiss"
                 title="关闭"
+                aria-label="关闭通知"
                 @click="dismissToast(t.id)"
               >
-                ×
+                <AppIcon name="close" :size="13" :stroke-width="2" />
               </button>
             </div>
           </TransitionGroup>
@@ -107,3 +112,13 @@ const count = computed(() => appState.toasts.length);
     </aside>
   </Transition>
 </template>
+
+<style scoped>
+.notify-tone-badge {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  justify-content: center;
+  flex-shrink: 0;
+}
+</style>

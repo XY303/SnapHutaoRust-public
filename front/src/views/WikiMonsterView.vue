@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import PageHeader from '../components/PageHeader.vue';
 import FilterChips from '../components/FilterChips.vue';
 import SearchBox from '../components/SearchBox.vue';
+import AppIcon from '../components/AppIcon.vue';
 
 const MONSTERS = [
   { id: 'ruin-guard', name: '遗迹守卫', cat: '自律机关', res: '物理抗性 70% · 全元素 10%', drops: '混沌装置 / 混沌回路 / 混沌炉心' },
@@ -38,6 +39,10 @@ const cur = computed(() => list.value.find((m) => m.id === selectedId.value) || 
 
     <div class="split-layout">
       <aside class="card roster-list">
+        <div v-if="list.length === 0" class="empty-state wiki-empty-list">
+          <AppIcon name="inbox" :size="24" :stroke-width="1.5" class="empty-state-icon" />
+          <small>未找到匹配的怪物</small>
+        </div>
         <button
           v-for="m in list"
           :key="m.id"
@@ -62,3 +67,9 @@ const cur = computed(() => list.value.find((m) => m.id === selectedId.value) || 
     </div>
   </div>
 </template>
+
+<style scoped>
+.wiki-empty-list {
+  padding: 24px 12px;
+}
+</style>

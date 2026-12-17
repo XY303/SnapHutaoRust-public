@@ -10,6 +10,7 @@ mod conversion_fs;
 mod conversion_metadata;
 mod conversion_progress;
 mod everything;
+mod game_download;
 pub mod island;
 mod locator;
 pub mod model;

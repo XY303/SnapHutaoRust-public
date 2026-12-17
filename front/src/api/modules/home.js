@@ -27,16 +27,18 @@ export const listAnnouncements = (kind = null) => invoke('home_list_announcement
 /**
  * 获取指定角色本月签到状态。
  * @param {string} uid
+ * @param {boolean} [automatic] 自动签到时按请求限速
  * @returns {Promise<object>}
  */
-export const getSignInStatus = (uid) => invoke('home_get_sign_in_status', { uid });
+export const getSignInStatus = (uid, automatic = false) => invoke('home_get_sign_in_status', { uid, automatic });
 
 /**
  * 执行今日签到。
  * @param {string} uid
+ * @param {boolean} [automatic] 自动签到时按请求限速
  * @returns {Promise<object>}
  */
-export const signIn = (uid) => invoke('home_sign_in', { uid });
+export const signIn = (uid, automatic = false) => invoke('home_sign_in', { uid, automatic });
 
 /**
  * 补签。

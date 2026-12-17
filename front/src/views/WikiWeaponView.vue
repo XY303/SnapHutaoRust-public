@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import PageHeader from '../components/PageHeader.vue';
 import FilterChips from '../components/FilterChips.vue';
 import SearchBox from '../components/SearchBox.vue';
+import AppIcon from '../components/AppIcon.vue';
 
 const WEAPONS = [
   { id: 'homa', name: '护摩之杖', type: '长柄武器', rarity: 5, baseAtk: 608, subStat: '暴击伤害 66.2%', effect: '生命值提升 20% / 25% / 30% / 35% / 40%，并基于生命值上限获得攻击力加成。' },
@@ -40,6 +41,10 @@ const cur = computed(() => list.value.find((w) => w.id === selectedId.value) || 
 
     <div class="split-layout">
       <aside class="card roster-list">
+        <div v-if="list.length === 0" class="empty-state wiki-empty-list">
+          <AppIcon name="inbox" :size="24" :stroke-width="1.5" class="empty-state-icon" />
+          <small>未找到匹配的武器</small>
+        </div>
         <button
           v-for="w in list"
           :key="w.id"
@@ -65,14 +70,32 @@ const cur = computed(() => list.value.find((w) => w.id === selectedId.value) || 
           <div class="inset kv-item"><small>副属性</small><strong>{{ cur.subStat }}</strong></div>
         </div>
         <div class="inset kv-item">
-          <small>精炼等阶 (BaseValueSlider)：精炼 {{ refine }} 阶</small>
-          <input v-model.number="refine" type="range" min="1" max="5" />
+          <small>精炼等阶：精炼 {{ refine }} 阶</small>
+          <input v-model.number="refine" class="weapon-refine-slider" type="range" min="1" max="5" aria-label="精炼等阶" />
         </div>
-        <div class="card">
+        <div class="inset weapon-effect-box">
           <small>武器特效</small>
-          <p style="margin-top: 6px">{{ cur.effect }}</p>
+          <p class="weapon-effect-text">{{ cur.effect }}</p>
         </div>
       </section>
     </div>
   </div>
 </template>
+
+<style scoped>
+.wiki-empty-list {
+  padding: 24px 12px;
+}
+
+.weapon-refine-slider {
+  accent-color: var(--accent);
+}
+
+.weapon-effect-box {
+  padding: 12px;
+}
+
+.weapon-effect-text {
+  margin-top: 6px;
+}
+</style>

@@ -93,6 +93,10 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Syn
         launch_game::commands::launch_game_get_status,
         launch_game::commands::launch_game_get_island_error,
         launch_game::commands::launch_game_convert_channel,
+        launch_game::commands::launch_game_pick_install_dir,
+        launch_game::commands::launch_game_package_plan,
+        launch_game::commands::launch_game_package_run,
+        launch_game::commands::launch_game_package_cancel,
         // 祈愿记录
         gacha_log::commands::gacha_log_list_archives,
         gacha_log::commands::gacha_log_get_statistics,

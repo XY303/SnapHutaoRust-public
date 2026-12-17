@@ -15,6 +15,8 @@ import { api } from './api/index.js';
 import ModalDialog from './components/ModalDialog.vue';
 import ToastHost from './components/ToastHost.vue';
 import UserAccountModal from './components/UserAccountModal.vue';
+import AppIcon from './components/AppIcon.vue';
+import IconSwap from './components/IconSwap.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -265,27 +267,55 @@ async function confirmOpenExternal() {
         type="button"
         :class="['toolbar-btn', { active: sidebarPinned }]"
         :title="sidebarPinned ? '取消导航栏常驻（改为鼠标悬停展开）' : '固定展开导航栏（常驻）'"
+        :aria-label="sidebarPinned ? '取消固定导航栏' : '固定导航栏'"
         @click="toggleSidebarPin"
       >
-        ☰
+        <IconSwap :active="sidebarPinned">
+          <template #inactive>
+            <AppIcon name="menu" :size="16" :stroke-width="1.5" />
+          </template>
+          <template #active>
+            <AppIcon name="pin" :size="15" :stroke-width="1.5" filled />
+          </template>
+        </IconSwap>
       </button>
       <div class="toolbar-brand" data-tauri-drag-region @dblclick="toggleMaximizeWindow">
         <span>Snap Hutao · 胡桃工具箱</span>
         <span class="toolbar-version">0.0.1-Alpha</span>
       </div>
       <div class="toolbar-actions">
-        <button type="button" class="toolbar-btn" title="切换明暗主题" @click="toggleTheme">◐</button>
+        <button
+          type="button"
+          class="toolbar-btn"
+          :title="appState.theme === 'dark' ? '切换为亮色主题' : '切换为暗色主题'"
+          aria-label="切换明暗主题"
+          @click="toggleTheme"
+        >
+          <IconSwap :active="appState.theme === 'light'">
+            <template #inactive>
+              <AppIcon name="moon" :size="15" :stroke-width="1.5" />
+            </template>
+            <template #active>
+              <AppIcon name="sun" :size="16" :stroke-width="1.5" />
+            </template>
+          </IconSwap>
+        </button>
         <div v-if="appWindow" class="window-controls">
-          <button type="button" class="win-btn" title="最小化" @click="minimizeWindow">─</button>
+          <button type="button" class="win-btn" title="最小化" aria-label="最小化" @click="minimizeWindow">
+            <AppIcon name="minimize" :size="13" :stroke-width="1.5" />
+          </button>
           <button
             type="button"
             class="win-btn"
             :title="isMaximized ? '还原' : '最大化'"
+            :aria-label="isMaximized ? '还原窗口' : '最大化窗口'"
             @click="toggleMaximizeWindow"
           >
-            {{ isMaximized ? '❐' : '□' }}
+            <AppIcon :name="isMaximized ? 'restore' : 'maximize'" :size="13" :stroke-width="1.5" />
           </button>
-          <button type="button" class="win-btn close" title="关闭" @click="closeWindow">×</button>
+          <button type="button" class="win-btn close" title="关闭" aria-label="关闭窗口" @click="closeWindow">
+            <AppIcon name="close" :size="13" :stroke-width="1.5" />
+          </button>
         </div>
       </div>
     </header>
@@ -379,9 +409,7 @@ async function confirmOpenExternal() {
               {{ activeAccount ? `${activeAccount.name} · ${activeAccount.uid}` : '未登录' }}
             </span>
             <span class="sidebar-chevron" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M6 4l4 4-4 4" />
-              </svg>
+              <AppIcon name="chevron-right" :size="14" :stroke-width="1.5" directional />
             </span>
           </button>
 
@@ -391,7 +419,9 @@ async function confirmOpenExternal() {
             title="设置"
             @click="router.push('/settings')"
           >
-            <span class="avatar-circle" aria-hidden="true">⚙</span>
+            <span class="avatar-circle" aria-hidden="true">
+              <AppIcon name="settings" :size="15" :stroke-width="1.5" />
+            </span>
             <span class="sidebar-footer-label">设置</span>
           </button>
         </div>
@@ -424,11 +454,11 @@ async function confirmOpenExternal() {
       title="即将跳转外站"
       :origin="externalConfirmOrigin"
     >
-      <p style="margin: 0 0 8px;">
+      <p class="external-confirm-lead">
         即将打开外部站点，该站点不由本工具开发者负责：
         <strong>{{ pendingExternalNav?.externalTitle || pendingExternalNav?.label }}</strong>
       </p>
-      <p class="muted" style="margin: 0; word-break: break-all; font-size: 12px;">
+      <p class="external-confirm-url">
         {{ pendingExternalNav?.externalUrl }}
       </p>
       <template #footer="{ close }">
@@ -441,3 +471,16 @@ async function confirmOpenExternal() {
     <ToastHost />
   </div>
 </template>
+
+<style scoped>
+.external-confirm-lead {
+  margin: 0 0 8px;
+}
+
+.external-confirm-url {
+  margin: 0;
+  color: var(--text-muted);
+  word-break: break-all;
+  font-size: 12px;
+}
+</style>

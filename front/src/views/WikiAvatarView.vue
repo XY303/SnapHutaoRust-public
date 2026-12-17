@@ -4,6 +4,7 @@ import PageHeader from '../components/PageHeader.vue';
 import FilterChips from '../components/FilterChips.vue';
 import SearchBox from '../components/SearchBox.vue';
 import SegmentedControl from '../components/SegmentedControl.vue';
+import AppIcon from '../components/AppIcon.vue';
 
 const AVATARS = [
   { id: 'hutao', name: '胡桃', title: '雪霁梅香', element: '火', weapon: '长柄武器', rarity: 5, hp: 15552, atk: 106, def: 876, bonus: '暴击伤害 +38.4%', skill: '往生秘传枪法 · 蝶引来生 · 安神秘法', cons: '1命：处于彼岸蝶舞状态时重击不消耗体力', dish: '幽幽大行军', namecard: '胡桃 · 安神' },
@@ -41,6 +42,10 @@ const cur = computed(() => list.value.find((a) => a.id === selectedId.value) || 
 
     <div class="split-layout">
       <aside class="card roster-list">
+        <div v-if="list.length === 0" class="empty-state wiki-empty-list">
+          <AppIcon name="inbox" :size="24" :stroke-width="1.5" class="empty-state-icon" />
+          <small>未找到匹配的角色</small>
+        </div>
         <button
           v-for="a in list"
           :key="a.id"
@@ -90,3 +95,9 @@ const cur = computed(() => list.value.find((a) => a.id === selectedId.value) || 
     </div>
   </div>
 </template>
+
+<style scoped>
+.wiki-empty-list {
+  padding: 24px 12px;
+}
+</style>

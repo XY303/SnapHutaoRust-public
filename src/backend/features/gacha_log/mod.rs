@@ -8,3 +8,5 @@ pub mod model;
 mod service;
 
 pub use service::GachaLogService;
+
+pub(super) use service::local_icons;

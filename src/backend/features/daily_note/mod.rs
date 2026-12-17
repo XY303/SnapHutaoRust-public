@@ -9,3 +9,5 @@ mod fingerprint;
 mod service;
 
 pub use service::DailyNoteService;
+
+pub(super) use service::{post_game_record, prepare_record_device, query_game_record};

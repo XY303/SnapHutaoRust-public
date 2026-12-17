@@ -8,6 +8,7 @@ import PageHeader from '../components/PageHeader.vue';
 import SettingRow from '../components/SettingRow.vue';
 import SettingExpander from '../components/SettingExpander.vue';
 import ToggleSwitch from '../components/ToggleSwitch.vue';
+import AppIcon from '../components/AppIcon.vue';
 
 const route = useRoute();
 const homeCardsExpander = ref(null);
@@ -96,11 +97,11 @@ function moveCardUp(idx) {
     <PageHeader title="设置" subtitle="应用更新、外观材质、数据缓存、首页卡片与网络模式配置" />
 
     <div class="setting-card">
-      <SettingRow icon="🔄" title="自动检查应用更新" description="当前版本：0.0.1-Alpha">
+      <SettingRow icon="refresh" title="自动检查应用更新" description="当前版本：0.0.1-Alpha">
         <ToggleSwitch v-model="appState.settings.autoCheckUpdate" />
       </SettingRow>
       <SettingRow
-        icon="🛡️"
+        icon="shield"
         title="启动时提升权限"
         description="启动应用时自动请求管理员权限（UAC），下次启动生效"
       >
@@ -109,13 +110,13 @@ function moveCardUp(idx) {
           @update:model-value="onToggleElevateOnStartup"
         />
       </SettingRow>
-      <SettingRow icon="🎨" title="界面主题 (Appearance)" description="切换暗色模式或亮色模式，实时生效">
+      <SettingRow icon="palette" title="界面主题 (Appearance)" description="切换暗色模式或亮色模式，实时生效">
         <select v-model="appState.theme" class="select" @change="showToast('界面主题已更新', 'success')">
           <option value="dark">暗色主题 (Dark)</option>
           <option value="light">亮色主题 (Light)</option>
         </select>
       </SettingRow>
-      <SettingRow icon="🪟" title="窗口背景材质" description="控制 Mica / Acrylic / Liquid Glass 视觉材质">
+      <SettingRow icon="layers" title="窗口背景材质" description="控制 Mica / Acrylic / Liquid Glass 视觉材质">
         <select
           v-model="appState.settings.material"
           class="select"
@@ -124,7 +125,7 @@ function moveCardUp(idx) {
           <option v-for="m in ['Acrylic', 'Mica', 'MicaAlt', 'LiquidGlass']" :key="m" :value="m">{{ m }}</option>
         </select>
       </SettingRow>
-      <SettingRow icon="🔔" title="通知弹窗位置" description="智能模式会在主页停靠左上角、其他页面停靠右下角，自动避让操作按钮">
+      <SettingRow icon="bell" title="通知弹窗位置" description="智能模式会在主页停靠左上角、其他页面停靠右下角，自动避让操作按钮">
         <select
           v-model="appState.settings.notificationPosition"
           class="select"
@@ -140,7 +141,7 @@ function moveCardUp(idx) {
           <option value="bottom-left">左下角</option>
         </select>
       </SettingRow>
-      <SettingRow icon="🌏" title="游戏公告区服" description="切换主页游戏公告拉取的区服来源">
+      <SettingRow icon="globe" title="游戏公告区服" description="切换主页游戏公告拉取的区服来源">
         <select
           v-model="appState.settings.announcementServer"
           class="select"
@@ -158,7 +159,7 @@ function moveCardUp(idx) {
         </select>
       </SettingRow>
       <SettingRow
-        icon="📁"
+        icon="folder"
         title="数据目录与静态资源缓存"
         :description="`当前占用：${formatCacheSize(cacheBytes)} · 仅在清理后重新拉取`"
       >
@@ -170,7 +171,7 @@ function moveCardUp(idx) {
 
     <SettingExpander
       ref="homeCardsExpander"
-      icon="🏠"
+      icon="home"
       title="首页卡片显隐与排序"
       description="勾选要在主页右侧展示的功能卡片并调整显示顺序（启动游戏固定在右下角且强制开启）"
     >
@@ -182,14 +183,24 @@ function moveCardUp(idx) {
       >
         <div class="chip-group">
           <span v-if="card.locked" class="badge badge-accent">固定右下角</span>
-          <button v-else type="button" class="btn btn-sm" :disabled="idx === 0" @click="moveCardUp(idx)">↑</button>
+          <button
+            v-else
+            type="button"
+            class="btn btn-sm"
+            :disabled="idx === 0"
+            aria-label="上移"
+            title="上移"
+            @click="moveCardUp(idx)"
+          >
+            <AppIcon name="arrow-up" :size="14" :stroke-width="2" />
+          </button>
           <ToggleSwitch v-model="card.visible" :disabled="Boolean(card.locked)" />
         </div>
       </SettingRow>
     </SettingExpander>
 
     <SettingExpander
-      icon="🌐"
+      icon="network"
       title="祈愿 UIGF 与网络模式"
       description="配置 UIGF 规范版本与服务器域名模式"
     >

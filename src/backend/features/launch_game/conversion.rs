@@ -2,36 +2,38 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
-use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
+#[cfg(test)]
+use std::io::Cursor;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use super::game_download::{GameClient as Client, parallelism};
 use futures_util::{
     StreamExt, TryStreamExt,
     stream::{self, FuturesUnordered},
 };
 use md5::{Digest, Md5};
-use reqwest::Client;
 
 use crate::backend::core::{AppError, AppResult};
 
-use super::conversion_fs::{ConversionFiles, checked_path, game_path, metadata};
+use super::conversion_fs::{ConversionFiles, STAGE, checked_path, game_path, metadata};
 use super::conversion_metadata::{
     self as api, Asset, Build, CHINA, Chunk, Download, OVERSEA, Region, SdkPackage,
 };
 use super::conversion_progress::{ConversionItem, ConversionProgress, ItemStatus::*, report};
 use super::model::{GameChannel, GameInstallation};
 
+#[path = "package.rs"]
+pub(super) mod package;
+
 const SDK_FILES: [&str; 3] = [
     "PCGameSDK.dll",
     "EOSSDK-Win64-Shipping.dll",
     "PluginEOSSDK.dll",
 ];
-const DOWNLOAD_CONCURRENCY: usize = 4;
+
 const FILE_CONCURRENCY: usize = 3;
 
 pub(super) async fn convert(
@@ -41,7 +43,7 @@ pub(super) async fn convert(
     installed: &GameInstallation,
     target: GameChannel,
     progress: &impl Fn(ConversionProgress),
-    ensure_stopped: impl Fn() -> AppResult<()>,
+    ensure_stopped: impl FnOnce() -> AppResult<()>,
 ) -> AppResult<bool> {
     let from = installed.channel.profile();
     let to = target.profile();
@@ -76,16 +78,11 @@ pub(super) async fn convert(
             return Ok(None);
         }
         let manifest_cache = cache.join("sophon-manifests");
-        let (source, target) = tokio::try_join!(
+        let (latest, target) = tokio::try_join!(
             track_metadata(
                 progress,
                 source,
-                api::game_build(
-                    client,
-                    from.region,
-                    installed.version.as_deref(),
-                    &manifest_cache
-                )
+                api::game_build(client, from.region, None, &manifest_cache)
             ),
             track_metadata(
                 progress,
@@ -93,20 +90,39 @@ pub(super) async fn convert(
                 api::game_build(client, to.region, None, &manifest_cache)
             ),
         )?;
+        tokio::try_join!(
+            audit_region(client, cache, from.region, Some(&latest)),
+            audit_region(client, cache, to.region, Some(&target)),
+        )?;
+        let source = match installed.version.as_deref() {
+            Some(tag) if tag != latest.tag => {
+                drop(latest);
+                api::game_build(client, from.region, Some(tag), &manifest_cache).await?
+            }
+            _ => latest,
+        };
         Ok::<_, AppError>(Some((source, target)))
     };
     let (resources, builds) = tokio::try_join!(resources, builds)?;
-    if already_configured && let Some(sdk) = &resources.sdk {
-        let cache = sdk_cache_dir(files)?;
-        if let Some(archive) = verified_sdk_cache(&cache, sdk)?
-            && installed_sdk_matches(files.root, sdk, archive)?
-        {
-            return Ok(false);
-        }
+    let sdk_cache = checked_path(cache, Path::new("channel-sdk"))?;
+    if !cross_region {
+        tokio::try_join!(
+            audit_region(client, cache, &CHINA, None),
+            audit_region(client, cache, &OVERSEA, None),
+        )?;
+    }
+    audit_sdks(client, &sdk_cache, target, &resources).await?;
+    if already_configured
+        && let Some(sdk) = &resources.sdk
+        && let Some(archive) = verified_sdk_cache(&sdk_cache, sdk)?
+        && installed_sdk_matches(files.root, sdk, archive)?
+    {
+        return Ok(false);
     }
     apply_conversion(
         client,
         files,
+        &sdk_cache,
         from.region,
         target,
         &old_config,
@@ -116,6 +132,141 @@ pub(super) async fn convert(
         ensure_stopped,
     )
     .await?;
+    Ok(true)
+}
+
+// 只保存转换所需的完整文件。国服和 B 服共享主包，渠道 SDK 单独管理。
+fn region_cache(cache: &Path, region: &Region) -> AppResult<PathBuf> {
+    checked_path(cache, &Path::new("region-files").join(region.exe))
+}
+
+fn cache_files(dir: &Path, extension: &str) -> AppResult<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    if metadata(dir)?.is_some() {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let path = Path::new(&name);
+            if path.extension().is_some_and(|ext| ext == extension)
+                && path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(api::valid_md5)
+                && entry.file_type()?.is_file()
+            {
+                paths.push(checked_path(dir, path)?);
+            }
+        }
+    }
+    Ok(paths)
+}
+
+fn prune_files(paths: Vec<PathBuf>, expected: &HashMap<String, u64>) -> AppResult<()> {
+    for path in paths {
+        let digest = path
+            .file_stem()
+            .unwrap()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if let Some(&size) = expected.get(&digest) {
+            let mut file = File::open(&path)?;
+            if file.metadata()?.len() == size {
+                let mut hash = Md5::new();
+                if io::copy(&mut file, &mut hash)? == size && hex::encode(hash.finalize()) == digest
+                {
+                    continue;
+                }
+            }
+        }
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+async fn audit_region(
+    client: &Client,
+    cache: &Path,
+    region: &Region,
+    current: Option<&Build>,
+) -> AppResult<()> {
+    let paths = cache_files(&region_cache(cache, region)?, "bin")?;
+    if paths.is_empty() {
+        return Ok(());
+    }
+    // 已安装版本可能落后于线上版本，不能用旧版源清单判定缓存是否过期。
+    let latest;
+    let build = match current {
+        Some(build) => build,
+        None => {
+            latest = api::game_build(client, region, None, &cache.join("sophon-manifests")).await?;
+            &latest
+        }
+    };
+    let expected = index_assets(region, build)?
+        .into_values()
+        .map(|(_, file)| (file.md5.to_ascii_lowercase(), file.size))
+        .collect();
+    tokio::task::spawn_blocking(move || prune_files(paths, &expected))
+        .await
+        .map_err(|error| AppError::internal(format!("区服缓存检查失败：{error}")))?
+}
+
+async fn audit_sdks(
+    client: &Client,
+    dir: &Path,
+    selected: GameChannel,
+    resources: &api::ChannelResources,
+) -> AppResult<()> {
+    let paths = cache_files(dir, "zip")?;
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut expected = HashMap::new();
+    for channel in [
+        selected,
+        GameChannel::Bilibili,
+        GameChannel::Official,
+        GameChannel::Oversea,
+    ] {
+        let other;
+        let info = if channel == selected {
+            resources
+        } else {
+            other = api::channel_resources(client, channel).await?;
+            &other
+        };
+        if let Some(sdk) = &info.sdk {
+            let (_, size) = sdk_cache_entry(dir, sdk)?;
+            expected.insert(sdk.md5.to_ascii_lowercase(), size);
+        }
+        if paths.iter().all(|p| {
+            expected.contains_key(
+                &p.file_stem()
+                    .unwrap()
+                    .to_string_lossy()
+                    .to_ascii_lowercase(),
+            )
+        }) {
+            break;
+        }
+    }
+    prune_files(paths, &expected)
+}
+
+// 使用独立副本，避免更新游戏时通过硬链接改坏缓存。先校验再原子发布。
+fn copy_verified(src: &Path, dst: &Path, asset: &Asset) -> AppResult<bool> {
+    if !metadata(src)?.is_some_and(|m| m.is_file() && m.len() == asset.size) {
+        return Ok(false);
+    }
+    let parent = dst.parent().unwrap();
+    fs::create_dir_all(parent)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    io::copy(&mut File::open(src)?, tmp.as_file_mut())?;
+    if !verify_contents(tmp.as_file_mut(), asset)? {
+        return Ok(false);
+    }
+    tmp.as_file().sync_all()?;
+    tmp.persist(dst).map_err(|e| e.error)?;
     Ok(true)
 }
 
@@ -138,13 +289,14 @@ fn path_item(operation: &'static str, path: &Path) -> ConversionItem {
 async fn apply_conversion(
     client: &Client,
     files: &ConversionFiles<'_>,
+    sdk_cache: &Path,
     from: &Region,
     target: GameChannel,
     old_config: &str,
     resources: api::ChannelResources,
     builds: Option<&(Build, Build)>,
     progress: &impl Fn(ConversionProgress),
-    ensure_stopped: impl Fn() -> AppResult<()>,
+    ensure_stopped: impl FnOnce() -> AppResult<()>,
 ) -> AppResult<()> {
     let to = target.profile().region;
     let cross_region = from.exe != to.exe;
@@ -163,13 +315,10 @@ async fn apply_conversion(
     }
 
     let target_version = builds.map(|(_, build)| build.tag.as_str());
-    let work_rel = files
-        .work
-        .strip_prefix(files.root)
-        .expect("转换目录位于游戏目录内");
-    let staging_rel = work_rel.join("staged");
-    let staging = checked_path(files.root, &staging_rel)?;
-    fs::create_dir_all(&staging)?;
+
+    let staging = &files.work;
+    fs::create_dir_all(staging)?;
+
     let scratch = tempfile::Builder::new()
         .prefix("preparing-")
         .tempdir_in(&files.work)?;
@@ -182,7 +331,6 @@ async fn apply_conversion(
     let mut installs = BTreeMap::<String, (PathBuf, PathBuf)>::new();
 
     if let Some((source, target)) = builds {
-        let backups: Arc<[PathBuf]> = files.backup_directories()?.into();
         let plan = resource_plan(files.root, from, to, source, target)?;
         for old in plan.removed {
             removed.insert(path_key(&old), old);
@@ -207,15 +355,24 @@ async fn apply_conversion(
         let completed = AtomicUsize::new(0);
         let completed = &completed;
         let root = files.root;
-        let staging_rel = &staging_rel;
-        let staging = &staging;
-        let backups = &backups;
+
+        // 安装和更新也调用此函数，不能把整个游戏存入转换缓存。
+        let persistent = if cross_region {
+            Some(region_cache(
+                sdk_cache
+                    .parent()
+                    .ok_or_else(|| AppError::internal("无效的缓存目录"))?,
+                to,
+            )?)
+        } else {
+            None
+        };
+        let persistent = persistent.as_deref();
         let download = &target.chunks;
         let mut pending = plan.writes.into_iter().zip(rows);
         let mut jobs = FuturesUnordered::new();
-        let mut failure = None;
         loop {
-            while failure.is_none() && jobs.len() < FILE_CONCURRENCY {
+            while jobs.len() < FILE_CONCURRENCY {
                 let Some((write, item)) = pending.next() else {
                     break;
                 };
@@ -230,31 +387,30 @@ async fn apply_conversion(
                         )
                     };
                     update(item.measured(Running, 0, 0, "bytes"));
-                    let key = hex::encode(Md5::digest(path_key(&write.destination).as_bytes()));
-                    let md5 = write.asset.md5.to_ascii_lowercase();
-                    let stage_rel = staging_rel.join(format!("{key}-{}-{md5}", write.asset.size));
+                    let (stage_rel, cache_rel) = write.staging_paths();
                     let stage = checked_path(root, &stage_rel)?;
                     let check_stage = stage.clone();
-                    let root_path = root.to_owned();
-                    let destination = write.destination.clone();
                     let asset = write.asset.clone();
-                    let backup_paths = Arc::clone(backups);
-                    let staging_dir = staging.clone();
-                    let ready = tokio::task::spawn_blocking(move || {
-                        prepare_cached_file(
-                            &root_path,
-                            &backup_paths,
-                            &destination,
-                            &check_stage,
-                            &staging_dir,
-                            &asset,
-                        )
-                    })
-                    .await
-                    .map_err(|error| AppError::internal(format!("缓存校验任务失败：{error}")))??;
-                    if !ready {
-                        let chunk_cache =
-                            checked_path(root, &staging_rel.join(format!("{key}-{md5}.chunks")))?;
+                    let ready =
+                        tokio::task::spawn_blocking(move || verified_file(&check_stage, &asset))
+                            .await
+                            .map_err(|error| {
+                                AppError::internal(format!("缓存校验任务失败：{error}"))
+                            })??;
+                    let entry = persistent
+                        .map(|dir| {
+                            checked_path(
+                                dir,
+                                Path::new(&format!("{}.bin", write.asset.md5.to_ascii_lowercase())),
+                            )
+                        })
+                        .transpose()?;
+                    let hit = match &entry {
+                        Some(path) if !ready => copy_verified(path, &stage, write.asset)?,
+                        _ => false,
+                    };
+                    if !ready && !hit {
+                        let chunk_cache = checked_path(root, &cache_rel)?;
                         let mut temporary = tempfile::NamedTempFile::new_in(staging)?;
                         assemble_file(
                             client,
@@ -263,12 +419,17 @@ async fn apply_conversion(
                             &write,
                             &chunk_cache,
                             temporary.as_file_mut(),
-                            |bytes| {
-                                update(item.measured(Running, bytes, write.asset.size, "bytes"));
+                            |bytes, status| {
+                                update(item.measured(status, bytes, write.asset.size, "bytes"));
                             },
                         )
                         .await?;
                         temporary.persist(&stage).map_err(|error| error.error)?;
+                    }
+                    if !hit && let Some(path) = &entry {
+                        if !copy_verified(&stage, path, write.asset)? {
+                            return Err(AppError::internal("写入区服缓存时文件校验失败"));
+                        }
                     }
                     let count = completed.fetch_add(1, Ordering::Relaxed) + 1;
                     report(
@@ -281,19 +442,12 @@ async fn apply_conversion(
                     Ok::<_, AppError>((stage_rel, write.destination))
                 });
             }
-            // 等待已经启动的磁盘任务退出，然后才释放游戏目录锁。
-            match jobs.next().await {
-                Some(Ok((stage, destination))) => {
-                    installs.insert(path_key(&destination), (stage, destination));
-                }
-                Some(Err(error)) => {
-                    failure.get_or_insert(error);
-                }
-                None => break,
-            }
-        }
-        if let Some(error) = failure {
-            return Err(error);
+            // 网络和写入任务都在本作用域内；任一文件失败时丢弃其余下载，
+            // 只读校验任务不写盘。已通过校验的块可在下次继续使用。
+            let Some((stage, destination)) = jobs.try_next().await? else {
+                break;
+            };
+            installs.insert(path_key(&destination), (stage, destination));
         }
     }
 
@@ -324,8 +478,8 @@ async fn apply_conversion(
         report(progress, "channel", 0, 0, vec![sdk_download.state(Running)]);
         let version_file = game_path(&sdk.version_file)?;
         removed.insert(path_key(&version_file), version_file);
-        let sdk_cache = sdk_cache_dir(files)?;
-        for path in stage_sdk(client, &sdk, &sdk_cache, &sdk_root, |step| {
+
+        for path in stage_sdk(client, &sdk, sdk_cache, &sdk_root, |step| {
             let item = match step {
                 SdkProgress::Downloading(done, total) => {
                     sdk_download.measured(Running, done, total, "bytes")
@@ -414,20 +568,20 @@ async fn apply_conversion(
         for path in removed.values() {
             let item = path_item("removeFile", path);
             step(&item, Running);
-            transaction.backup(path, &rollback_dir)?;
+            transaction.set_aside(path, &rollback_dir)?;
             step(&item, Completed);
         }
         for (key, (stage, destination)) in &installs {
             let item = path_item("installFile", destination);
             step(&item, Running);
             if !removed.contains_key(key) {
-                transaction.backup(destination, &rollback_dir)?;
+                transaction.set_aside(destination, &rollback_dir)?;
             }
             transaction.move_path(stage, destination)?;
             step(&item, Completed);
         }
         step(&write_config, Running);
-        transaction.backup(config_name, &rollback_dir)?;
+        transaction.set_aside(config_name, &rollback_dir)?;
         transaction.move_path(&scratch_rel.join(config_name), config_name)?;
         step(&write_config, Completed);
         step(&verify, Running);
@@ -461,52 +615,6 @@ async fn apply_conversion(
     committed
 }
 
-fn prepare_cached_file(
-    root: &Path,
-    backups: &[PathBuf],
-    destination: &Path,
-    stage: &Path,
-    staging: &Path,
-    asset: &Asset,
-) -> AppResult<bool> {
-    if verified_file(stage, asset)? {
-        return Ok(true);
-    }
-    let mut buffer = Vec::new();
-    for backup in backups {
-        let candidate = checked_path(root, &backup.join(destination))?;
-        if !metadata(&candidate)?.is_some_and(|meta| meta.is_file() && meta.len() == asset.size) {
-            continue;
-        }
-        let mut input = File::open(candidate)?;
-        let mut temporary = tempfile::NamedTempFile::new_in(staging)?;
-        if buffer.is_empty() {
-            buffer.resize(256 * 1024, 0);
-        }
-        let mut hash = Md5::new();
-        let mut size = 0;
-        loop {
-            let read = input.read(&mut buffer)?;
-            if read == 0 {
-                break;
-            }
-            size += read as u64;
-            if size > asset.size {
-                break;
-            }
-            hash.update(&buffer[..read]);
-            temporary.write_all(&buffer[..read])?;
-        }
-        // 仅发布实际复制内容通过校验的文件。旧版或损坏的备份继续尝试下一份。
-        if size == asset.size && hex::encode(hash.finalize()).eq_ignore_ascii_case(&asset.md5) {
-            temporary.as_file().sync_all()?;
-            temporary.persist(stage).map_err(|error| error.error)?;
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 struct ResourcePlan<'a> {
     removed: Vec<PathBuf>,
     writes: Vec<ResourceWrite<'a>>,
@@ -516,6 +624,18 @@ struct ResourceWrite<'a> {
     asset: &'a Asset,
     destination: PathBuf,
     source: Option<(PathBuf, &'a Asset)>,
+}
+
+impl ResourceWrite<'_> {
+    fn staging_paths(&self) -> (PathBuf, PathBuf) {
+        let key = hex::encode(Md5::digest(path_key(&self.destination).as_bytes()));
+        let md5 = self.asset.md5.to_ascii_lowercase();
+        let stage = Path::new(STAGE);
+        (
+            stage.join(format!("{key}-{}-{md5}", self.asset.size)),
+            stage.join(format!("{key}-{md5}.chunks")),
+        )
+    }
 }
 
 fn resource_plan<'a>(
@@ -647,10 +767,10 @@ async fn assemble_file(
     write: &ResourceWrite<'_>,
     chunk_cache: &Path,
     output: &mut File,
-    mut progress: impl FnMut(u64),
+    mut progress: impl FnMut(u64, super::conversion_progress::ItemStatus),
 ) -> AppResult<()> {
     let chunks = ordered_chunks(write.asset)?;
-    progress(0);
+    progress(0, Running);
 
     let source = write
         .source
@@ -674,7 +794,7 @@ async fn assemble_file(
                 write_chunk(output, chunk, &data)?;
                 assembled += chunk.size;
                 if last_report.elapsed() >= Duration::from_millis(100) {
-                    progress(assembled);
+                    progress(assembled, Running);
                     last_report = Instant::now();
                 }
                 continue;
@@ -686,21 +806,42 @@ async fn assemble_file(
         fs::create_dir_all(chunk_cache)?;
     }
     let mut pending = stream::iter(downloads.into_values().map(|group| async move {
-        let data = cached_chunk(client, download, &group[0], chunk_cache).await?;
+        let data = cached_chunk(client, download, &group[0], chunk_cache)
+            .await
+            .map_err(|e| {
+                let error = match e {
+                    AppError::Http(err) if err.is_timeout() => "连接或读取超时".to_owned(),
+                    AppError::Http(err) => err.without_url().to_string(),
+                    other => other.to_string(),
+                };
+                AppError::internal(format!(
+                    "准备 {} 失败：{error}。已校验的数据块已保留，可重试。",
+                    write.asset.name
+                ))
+            })?;
         Ok::<_, AppError>((group, data))
     }))
-    .buffer_unordered(DOWNLOAD_CONCURRENCY);
-    while let Some((group, data)) = pending.try_next().await? {
+    .buffer_unordered(parallelism());
+    loop {
+        // 仅给等待下一块设置提示计时器，不中断仍在传输的数据。
+        let next = match tokio::time::timeout(Duration::from_secs(6), pending.try_next()).await {
+            Ok(result) => result?,
+            Err(_) => {
+                progress(assembled, Waiting);
+                pending.try_next().await?
+            }
+        };
+        let Some((group, data)) = next else { break };
         for chunk in group {
             write_chunk(output, &chunk, &data)?;
             assembled += chunk.size;
         }
         if last_report.elapsed() >= Duration::from_millis(100) {
-            progress(assembled);
+            progress(assembled, Running);
             last_report = Instant::now();
         }
     }
-    progress(assembled);
+    progress(assembled, Running);
     if !verify_contents(output, write.asset)? {
         return Err(AppError::internal(format!(
             "暂存文件 {} 的长度或 MD5 校验失败",
@@ -726,12 +867,7 @@ fn read_local_chunk(file: &mut File, chunk: &Chunk, offset: u64) -> AppResult<Op
     Ok(valid_chunk(chunk, &data).then_some(data))
 }
 
-async fn cached_chunk(
-    client: &Client,
-    download: &Download,
-    chunk: &Chunk,
-    cache: &Path,
-) -> AppResult<Vec<u8>> {
+fn chunk_path(cache: &Path, chunk: &Chunk) -> AppResult<PathBuf> {
     // 缓存使用目标块内容标识。校验通过后可直接重试，无需保留完整压缩包。
     let path = checked_path(
         cache,
@@ -741,13 +877,48 @@ async fn cached_chunk(
             chunk.size
         )),
     )?;
+    Ok(path)
+}
+
+fn read_cached_chunk(chunk: &Chunk, cache: &Path) -> AppResult<Option<Vec<u8>>> {
+    let path = chunk_path(cache, chunk)?;
     if metadata(&path)?.is_some_and(|meta| meta.is_file() && meta.len() == chunk.size) {
         let data = fs::read(&path)?;
         if valid_chunk(chunk, &data) {
-            return Ok(data);
+            return Ok(Some(data));
         }
     }
-    let data = download_chunk(client, download, chunk).await?;
+    Ok(None)
+}
+
+async fn cached_chunk(
+    client: &Client,
+    download: &Download,
+    chunk: &Chunk,
+    cache: &Path,
+) -> AppResult<Vec<u8>> {
+    if let Some(data) = read_cached_chunk(chunk, cache)? {
+        return Ok(data);
+    }
+    let path = chunk_path(cache, chunk)?;
+    let url = download.url(&chunk.name)?;
+    // 网络重试交给下载器，仅在传输成功而解压或明文校验失败时重新获取。
+    let mut retries = 0;
+    let data = loop {
+        let raw = client
+            .fetch(&url, Some(chunk.compressed_size), None, |_| {})
+            .await?;
+        let input = File::open(&raw)?;
+        match decode_chunk(input, chunk) {
+            Ok(data) => break data,
+            Err(e) if retries < 3 => {
+                retries += 1;
+                log::warn!("块 {} 校验失败，第 {retries} 次重新下载：{e}", chunk.name);
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            Err(e) => return Err(e),
+        }
+    };
     let mut temp = tempfile::NamedTempFile::new_in(cache)?;
     temp.write_all(&data)?;
     temp.as_file().sync_all()?;
@@ -755,30 +926,9 @@ async fn cached_chunk(
     Ok(data)
 }
 
-async fn download_chunk(client: &Client, download: &Download, chunk: &Chunk) -> AppResult<Vec<u8>> {
-    let mut response = client
-        .get(download.url(&chunk.name)?)
-        .send()
-        .await?
-        .error_for_status()?;
-    let mut raw = Vec::new();
-    while let Some(bytes) = response.chunk().await? {
-        if raw.len() as u64 + bytes.len() as u64 > chunk.compressed_size {
-            return Err(AppError::internal(format!(
-                "压缩数据块 {} 超出清单长度",
-                chunk.name
-            )));
-        }
-        raw.extend_from_slice(&bytes);
-    }
-    if raw.len() as u64 != chunk.compressed_size {
-        return Err(AppError::internal(format!(
-            "压缩数据块 {} 长度校验失败",
-            chunk.name
-        )));
-    }
+fn decode_chunk(input: File, chunk: &Chunk) -> AppResult<Vec<u8>> {
     let mut data = Vec::new();
-    zstd::stream::read::Decoder::new(Cursor::new(raw))?
+    zstd::stream::read::Decoder::new(input)?
         .take(chunk.size.saturating_add(1))
         .read_to_end(&mut data)?;
     if !valid_chunk(chunk, &data) {
@@ -806,14 +956,6 @@ enum SdkProgress {
     Downloaded(u64),
     Extracting(u64, u64),
     Extracted(u64),
-}
-
-fn sdk_cache_dir(files: &ConversionFiles<'_>) -> AppResult<PathBuf> {
-    let relative = files
-        .work
-        .strip_prefix(files.root)
-        .expect("转换目录位于游戏目录内");
-    checked_path(files.root, &relative.join("sdk-cache"))
 }
 
 fn sdk_cache_entry(cache: &Path, package: &SdkPackage) -> AppResult<(PathBuf, u64)> {
@@ -892,26 +1034,20 @@ async fn download_sdk(
     }
     fs::create_dir_all(cache)?;
     progress(SdkProgress::Downloading(0, expected_size));
-    let mut last_report = Instant::now();
-    let mut response = client.get(&package.url).send().await?.error_for_status()?;
+    let mut md5 = [0; 16];
+    hex::decode_to_slice(&package.md5, &mut md5).map_err(|_| AppError::internal("SDK MD5 无效"))?;
+    let raw = client
+        .fetch(
+            &package.url,
+            Some(expected_size),
+            Some(download_api::Checksum::Md5(md5)),
+            |size| progress(SdkProgress::Downloading(size, expected_size)),
+        )
+        .await
+        .map_err(|e| AppError::internal(format!("渠道 SDK 下载或 MD5 校验失败：{e}")))?;
     let mut zip = tempfile::NamedTempFile::new_in(cache)?;
-    let mut hash = Md5::new();
-    let mut size = 0;
-    while let Some(bytes) = response.chunk().await? {
-        size += bytes.len() as u64;
-        if size > expected_size {
-            return Err(AppError::internal("渠道 SDK 超出预期长度"));
-        }
-        hash.update(&bytes);
-        zip.write_all(&bytes)?;
-        if last_report.elapsed() >= Duration::from_millis(100) {
-            progress(SdkProgress::Downloading(size, expected_size));
-            last_report = Instant::now();
-        }
-    }
-    if size != expected_size || !hex::encode(hash.finalize()).eq_ignore_ascii_case(&package.md5) {
-        return Err(AppError::internal("渠道 SDK 长度或 MD5 校验失败"));
-    }
+    io::copy(&mut File::open(raw.as_ref() as &Path)?, zip.as_file_mut())?;
+    let size = expected_size;
     zip.as_file().sync_all()?;
     let mut zip = zip.persist(&cache_path).map_err(|error| error.error)?;
     zip.rewind()?;
@@ -1071,3 +1207,89 @@ fn append_missing<'a>(
 #[cfg(test)]
 #[path = "conversion_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[tokio::test]
+async fn conversion_cache_roundtrip() {
+    use tests::{asset, chunk, chunk_server};
+    let game = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let root = game.path();
+    let client = Client::new(&Default::default()).unwrap();
+    fs::create_dir(root.join(CHINA.data)).unwrap();
+    fs::write(root.join(CHINA.exe), b"cn").unwrap();
+    let (cn, cn_body) = chunk("cn", b"cn", 0);
+    let (os, os_body) = chunk("os", b"os", 0);
+    let (download, requests) = chunk_server(HashMap::from([
+        ("/cn.zst".into(), cn_body),
+        ("/os.zst".into(), os_body),
+    ]))
+    .await;
+    let mut builds = (
+        Build {
+            tag: "1".into(),
+            chunks: download.clone(),
+            assets: vec![asset(CHINA.exe, b"cn", vec![cn])],
+        },
+        Build {
+            tag: "1".into(),
+            chunks: download,
+            assets: vec![asset(OVERSEA.exe, b"os", vec![os])],
+        },
+    );
+    let entry = |region: &Region, data: &[u8]| {
+        region_cache(cache.path(), region)
+            .unwrap()
+            .join(format!("{}.bin", hex::encode(Md5::digest(data))))
+    };
+    let cn_path = entry(&CHINA, b"cn");
+    let os_path = entry(&OVERSEA, b"os");
+    let expired = entry(&CHINA, b"old");
+    for turn in 0..5 {
+        let (from, channel) = if turn % 2 == 0 {
+            (&CHINA, GameChannel::Oversea)
+        } else {
+            (&OVERSEA, GameChannel::Official)
+        };
+        let to = channel.profile().region;
+        if turn == 4 {
+            fs::write(&expired, b"old").unwrap();
+            fs::write(&cn_path, b"xx").unwrap();
+            fs::write(&os_path, b"yy").unwrap();
+        }
+        audit_region(&client, cache.path(), from, Some(&builds.0))
+            .await
+            .unwrap();
+        audit_region(&client, cache.path(), to, Some(&builds.1))
+            .await
+            .unwrap();
+        if turn == 4 {
+            assert!(!expired.exists() && !cn_path.exists() && !os_path.exists());
+        }
+        let files = ConversionFiles::open(root).unwrap();
+        apply_conversion(
+            &client,
+            &files,
+            &cache.path().join("channel-sdk"),
+            from,
+            channel,
+            "",
+            api::ChannelResources {
+                sdk: None,
+                deprecated: vec![],
+            },
+            Some(&builds),
+            &|_| {},
+            || Ok(()),
+        )
+        .await
+        .unwrap();
+        assert!(verified_file(&root.join(to.exe), &builds.1.assets[0]).unwrap());
+        assert_eq!(requests.lock().unwrap().len(), [1, 2, 2, 2, 3][turn]);
+        std::mem::swap(&mut builds.0, &mut builds.1);
+    }
+    assert_eq!(*requests.lock().unwrap(), ["/os.zst", "/cn.zst", "/os.zst"]);
+    assert!(!cn_path.exists());
+    assert_eq!(fs::read(os_path).unwrap(), b"os");
+    assert!(!root.join(".snap-hutao-conversion").exists());
+}

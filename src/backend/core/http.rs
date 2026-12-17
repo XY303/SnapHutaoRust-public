@@ -1,6 +1,6 @@
 //! 共享 HTTP 客户端。
 //!
-//! 所有网络请求都通过 [`HttpClient::client`] 获取 `reqwest::Client`，
+//! 普通请求共享连接池，游戏分块请求使用独立连接池，
 //! 这样代理、超时、User-Agent 能统一受配置控制。修改网络配置后调用
 //! [`HttpClient::rebuild`] 即可生效。
 
@@ -20,7 +20,9 @@ pub struct HttpClient {
 
 impl HttpClient {
     pub fn new(config: &NetworkConfig) -> AppResult<Self> {
-        Ok(Self { inner: RwLock::new(Self::build(config)?) })
+        Ok(Self {
+            inner: RwLock::new(Self::build(config)?),
+        })
     }
 
     /// 获取客户端。`reqwest::Client` 内部是 `Arc`，克隆开销很小。
@@ -31,7 +33,10 @@ impl HttpClient {
     /// 按新的网络配置重建客户端。
     pub fn rebuild(&self, config: &NetworkConfig) -> AppResult<()> {
         let client = Self::build(config)?;
-        *self.inner.write().map_err(|_| AppError::internal("HTTP 客户端锁已损坏"))? = client;
+        *self
+            .inner
+            .write()
+            .map_err(|_| AppError::internal("HTTP 客户端锁已损坏"))? = client;
         Ok(())
     }
 
@@ -43,6 +48,19 @@ impl HttpClient {
     }
 
     fn build(config: &NetworkConfig) -> AppResult<reqwest::Client> {
+        Ok(Self::builder(config)?.build()?)
+    }
+
+    /// 分块并行下载不共用一条 HTTP/2 连接，避免一条慢连接阻塞全部文件。
+    pub fn game_download(config: &NetworkConfig) -> AppResult<reqwest::Client> {
+        Ok(Self::builder(config)?
+            .http1_only()
+            .connect_timeout(Duration::from_secs(10))
+            .read_timeout(Duration::from_secs(15))
+            .build()?)
+    }
+
+    fn builder(config: &NetworkConfig) -> AppResult<reqwest::ClientBuilder> {
         let mut builder = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .timeout(Duration::from_secs(config.timeout_secs.max(1)));
@@ -53,6 +71,6 @@ impl HttpClient {
             builder = builder.proxy(proxy);
         }
 
-        Ok(builder.build()?)
+        Ok(builder)
     }
 }

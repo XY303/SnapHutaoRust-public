@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue';
+import AppIcon from './AppIcon.vue';
 
 const props = defineProps({
   icon: String,
@@ -26,18 +27,23 @@ defineExpose({
 
 <template>
   <div ref="rootEl" :class="['setting-card', { expanded }]">
-    <button type="button" class="setting-row setting-expander-head" @click="expanded = !expanded">
+    <button
+      type="button"
+      class="setting-row setting-expander-head"
+      :aria-expanded="expanded ? 'true' : 'false'"
+      @click="expanded = !expanded"
+    >
       <div class="setting-row-left">
-        <div v-if="icon" class="setting-row-icon" aria-hidden="true">{{ icon }}</div>
+        <div v-if="icon" class="setting-row-icon" aria-hidden="true">
+          <AppIcon :name="icon" :size="17" :stroke-width="2" />
+        </div>
         <div>
           <div class="setting-row-title">{{ title }}</div>
           <div v-if="description" class="setting-row-desc">{{ description }}</div>
         </div>
       </div>
       <span class="setting-expander-chevron" aria-hidden="true">
-        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M4 6l4 4 4-4" />
-        </svg>
+        <AppIcon name="chevron-down" :size="14" :stroke-width="2" />
       </span>
     </button>
     <div class="setting-expander-body">

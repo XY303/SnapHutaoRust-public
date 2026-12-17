@@ -35,14 +35,22 @@ pub async fn home_list_announcements(service: State<'_, HomeService>, kind: Opti
 
 /// 获取指定角色本月签到状态。
 #[tauri::command]
-pub async fn home_get_sign_in_status(service: State<'_, HomeService>, uid: String) -> AppResult<SignInStatus> {
-    service.get_sign_in_status(uid).await
+pub async fn home_get_sign_in_status(
+    service: State<'_, HomeService>,
+    uid: String,
+    automatic: Option<bool>,
+) -> AppResult<SignInStatus> {
+    service.get_sign_in_status(uid, automatic.unwrap_or(false)).await
 }
 
 /// 执行今日签到。
 #[tauri::command]
-pub async fn home_sign_in(service: State<'_, HomeService>, uid: String) -> AppResult<SignInStatus> {
-    service.sign_in(uid).await
+pub async fn home_sign_in(
+    service: State<'_, HomeService>,
+    uid: String,
+    automatic: Option<bool>,
+) -> AppResult<SignInStatus> {
+    service.sign_in(uid, automatic.unwrap_or(false)).await
 }
 
 /// 补签。

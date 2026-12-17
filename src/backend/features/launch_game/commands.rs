@@ -69,9 +69,7 @@ pub async fn launch_game_launch(
 
 /// 通过 `bettergi://start` 监听链接启动 BetterGI。
 #[tauri::command]
-pub async fn launch_game_launch_better_gi(
-    service: State<'_, LaunchGameService>,
-) -> AppResult<()> {
+pub async fn launch_game_launch_better_gi(service: State<'_, LaunchGameService>) -> AppResult<()> {
     service.launch_better_gi().await
 }
 
@@ -103,4 +101,39 @@ pub async fn launch_game_convert_channel(
             let _ = on_progress.send(progress);
         })
         .await
+}
+
+use super::conversion::package::{self, Plan, Progress, Request};
+
+#[tauri::command]
+pub async fn launch_game_pick_install_dir() -> AppResult<Option<String>> {
+    tokio::task::spawn_blocking(package::pick_directory)
+        .await
+        .map_err(|e| crate::backend::core::AppError::internal(format!("打开目录选择框失败：{e}")))?
+}
+
+#[tauri::command]
+pub async fn launch_game_package_plan(
+    service: State<'_, LaunchGameService>,
+    request: Request,
+) -> AppResult<Plan> {
+    service.package(request, false, |_| {}).await
+}
+
+#[tauri::command]
+pub async fn launch_game_package_run(
+    service: State<'_, LaunchGameService>,
+    request: Request,
+    on_progress: Channel<Progress>,
+) -> AppResult<Plan> {
+    service
+        .package(request, true, |p| {
+            let _ = on_progress.send(p);
+        })
+        .await
+}
+
+#[tauri::command]
+pub fn launch_game_package_cancel(service: State<'_, LaunchGameService>) {
+    service.cancel_package.notify_waiters();
 }

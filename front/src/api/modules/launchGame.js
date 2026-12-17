@@ -57,3 +57,15 @@ export function convertChannel(target, onProgress = () => {}) {
   progress.onmessage = onProgress;
   return invoke('launch_game_convert_channel', { target, onProgress: progress });
 }
+
+export const pickInstallDir = () => invoke('launch_game_pick_install_dir');
+
+export const planPackage = (request) => invoke('launch_game_package_plan', { request });
+
+export function runPackage(request, onProgress = () => {}) {
+  const progress = new Channel();
+  progress.onmessage = onProgress;
+  return invoke('launch_game_package_run', { request, onProgress: progress });
+}
+
+export const cancelPackage = () => invoke('launch_game_package_cancel');

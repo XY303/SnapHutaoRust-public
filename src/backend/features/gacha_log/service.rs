@@ -6,20 +6,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use futures_util::stream::{self, StreamExt};
-use md5::{Digest, Md5};
 use rand::Rng;
 use reqwest::header::{ACCEPT, COOKIE, HeaderMap, HeaderValue, REFERER, USER_AGENT};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::RwLock;
 
 use crate::backend::core::hoyolab::{
     CN_VERSION, HOYOLAB_APP_ID_OVERSEA, HOYOPLAY_APP_ID_OVERSEA, HoyolabResponse, OS_VERSION,
     Region, SaltType, default_device_id, ds_gen1, user_agent,
 };
-use crate::backend::core::{AppError, AppResult, CoreContext, store};
+use crate::backend::core::{AppError, AppResult, CoreContext};
 use crate::backend::features::account::model::UserCredentials;
 use crate::backend::features::account::{AccountService, percent_decode_preserve_plus};
 use crate::backend::features::launch_game::detect_game_exe_path;
@@ -28,13 +26,51 @@ use super::model::{
     GachaArchive, GachaItem, GachaRefreshProgress, GachaStatistics, PoolStatistics, RefreshMode,
 };
 
-const STATIC_ICON_HOST: &str = "https://api.snaphutaorp.org";
+const BUILTIN_INDEX: &[u8] = include_bytes!("../../../../resources/resource-index.json");
 
-const METADATA_RAW_BASES: &[&str] = &[
-    "http://cnccgit.snaphutaorp.org:19011/shadmin/Snap.Metadata/raw/branch/main/Genshin/CHS",
-    "https://raw.githubusercontent.com/SnapHutaoRemasteringProject/Snap.Metadata/main/Genshin/CHS",
-    "https://gitcode.com/JWJUN233233/Snap.Metadata/raw/main/Genshin/CHS",
-];
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ResourceIndex {
+    schema_version: u32,
+    version: String,
+    avatars: HashMap<String, String>,
+    weapons: HashMap<String, String>,
+}
+
+fn parse_icons(bytes: &[u8]) -> AppResult<HashMap<String, String>> {
+    let index: ResourceIndex = serde_json::from_slice(bytes)?;
+    if index.schema_version != 1 || index.version.trim().is_empty()
+        || index.avatars.is_empty() || index.weapons.is_empty()
+    {
+        return Err(AppError::invalid_argument("资源索引版本无效或分类为空"));
+    }
+    let mut icons = HashMap::new();
+    for (name, value) in index.avatars.into_iter().chain(index.weapons) {
+        let url = url::Url::parse(&value)
+            .map_err(|_| AppError::invalid_argument("资源地址无效"))?;
+        if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
+            || url.port().is_some()
+            || !matches!(url.host_str(), Some(
+                "upload-bbs.mihoyo.com" | "fastcdn.mihoyo.com" | "act-upload.mihoyo.com"
+                | "act-webstatic.mihoyo.com" | "webstatic.mihoyo.com" | "uploadstatic.mihoyo.com"
+            ))
+        {
+            return Err(AppError::invalid_argument(format!("非米哈游图片地址：{name}")));
+        }
+        if name.trim().is_empty() || icons.insert(name, url.to_string()).is_some() {
+            return Err(AppError::invalid_argument("资源名为空或角色和武器重名"));
+        }
+    }
+    Ok(icons)
+}
+
+pub(crate) fn local_icons(dir: &Path) -> AppResult<HashMap<String, String>> {
+    match fs::read(dir.join("resource-index.json")) {
+        Ok(bytes) => parse_icons(&bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => parse_icons(BUILTIN_INDEX),
+        Err(e) => Err(e.into()),
+    }
+}
 
 const QUERY_POOLS: &[(u32, &str, u32)] = &[
     (301, "角色活动祈愿", 90),
@@ -47,7 +83,6 @@ const QUERY_POOLS: &[(u32, &str, u32)] = &[
 pub struct GachaLogService {
     ctx: Arc<CoreContext>,
     icon_cache: RwLock<Option<Arc<HashMap<String, String>>>>,
-    icon_fetch_lock: Mutex<()>,
 }
 
 impl GachaLogService {
@@ -55,7 +90,6 @@ impl GachaLogService {
         Self {
             ctx,
             icon_cache: RwLock::new(None),
-            icon_fetch_lock: Mutex::new(()),
         }
     }
 
@@ -746,157 +780,29 @@ impl GachaLogService {
         *self.icon_cache.write().await = None;
     }
 
-    /// 检查胡桃源 `Meta.json` 是否有更新；仅在上游有变化时才重新拉取并覆盖本地元数据缓存。
+    /// 手动刷新只重读本地索引。校验失败时保留正在使用的映射。
     pub async fn update_icon_metadata_if_needed(&self) -> AppResult<bool> {
-        let _guard = self.icon_fetch_lock.lock().await;
-        let version_path = self.ctx.paths().metadata_dir.join("gacha_meta_version.json");
-        let cache_path = self.ctx.paths().metadata_dir.join("gacha_icons_v2.json");
-        let current_digest: Option<String> = store::load_json_or_default(&version_path).ok();
-
-        let client = self.ctx.http().client();
-        for meta_base in METADATA_RAW_BASES {
-            let meta_url = format!("{meta_base}/Meta.json");
-            let Ok(resp) = client.get(&meta_url).send().await else {
-                continue;
-            };
-            if !resp.status().is_success() {
-                continue;
-            }
-            let Ok(bytes) = resp.bytes().await else {
-                continue;
-            };
-            let mut hasher = Md5::new();
-            hasher.update(&bytes);
-            let digest = hex::encode(hasher.finalize());
-
-            if current_digest.as_deref() == Some(digest.as_str()) && cache_path.is_file() {
-                return Ok(false);
-            }
-
-            let Ok(meta) = serde_json::from_slice::<HashMap<String, String>>(&bytes) else {
-                continue;
-            };
-            let map = Self::fetch_icons_from_meta_base(&client, meta_base, meta).await;
-            if map.len() > 50 {
-                let _ = store::save_json(&cache_path, &map);
-                let _ = store::save_json(&version_path, &digest);
-                *self.icon_cache.write().await = Some(Arc::new(map));
-                return Ok(true);
-            }
+        let mut cache = self.icon_cache.write().await;
+        let icons = local_icons(&self.ctx.paths().data_dir)?;
+        if cache.as_deref() == Some(&icons) {
+            return Ok(false);
         }
-        Ok(false)
+        *cache = Some(Arc::new(icons));
+        Ok(true)
     }
 
-    /// 从本地独立缓存或胡桃元数据远端源加载角色/武器缩略图映射，本地命中时不校验远端。
     async fn get_or_load_icon_map(&self) -> Arc<HashMap<String, String>> {
         if let Some(cached) = self.icon_cache.read().await.as_ref() {
             return Arc::clone(cached);
         }
-
-        let _guard = self.icon_fetch_lock.lock().await;
-        if let Some(cached) = self.icon_cache.read().await.as_ref() {
-            return Arc::clone(cached);
-        }
-
-        let cache_path = self.ctx.paths().metadata_dir.join("gacha_icons_v2.json");
-        if let Ok(cached) = store::load_json_or_default::<HashMap<String, String>>(&cache_path) {
-            if cached.len() > 50 {
-                let arc = Arc::new(cached);
-                *self.icon_cache.write().await = Some(Arc::clone(&arc));
-                return arc;
-            }
-        }
-
-        let version_path = self.ctx.paths().metadata_dir.join("gacha_meta_version.json");
-        let mut map = HashMap::new();
-        let client = self.ctx.http().client();
-        for meta_base in METADATA_RAW_BASES {
-            let meta_url = format!("{meta_base}/Meta.json");
-            let Ok(resp) = client.get(&meta_url).send().await else {
-                continue;
-            };
-            if !resp.status().is_success() {
-                continue;
-            }
-            let Ok(bytes) = resp.bytes().await else {
-                continue;
-            };
-            let Ok(meta) = serde_json::from_slice::<HashMap<String, String>>(&bytes) else {
-                continue;
-            };
-            let mut hasher = Md5::new();
-            hasher.update(&bytes);
-            let digest = hex::encode(hasher.finalize());
-
-            map = Self::fetch_icons_from_meta_base(&client, meta_base, meta).await;
-            if map.len() > 50 {
-                let _ = store::save_json(&cache_path, &map);
-                let _ = store::save_json(&version_path, &digest);
-                break;
-            }
-        }
-
-        let arc = Arc::new(map);
-        if arc.len() > 50 {
-            *self.icon_cache.write().await = Some(Arc::clone(&arc));
-        }
-        arc
-    }
-
-    async fn fetch_icons_from_meta_base(
-        client: &reqwest::Client,
-        meta_base: &str,
-        meta: HashMap<String, String>,
-    ) -> HashMap<String, String> {
-        let mut map = HashMap::new();
-        let weapon_url = format!("{meta_base}/Weapon.json");
-        let avatar_keys: Vec<String> = meta
-            .into_keys()
-            .filter(|k| k.starts_with("Avatar/"))
-            .collect();
-
-        let avatar_fut = stream::iter(avatar_keys)
-            .map(|key| {
-                let url = format!("{meta_base}/{key}.json");
-                let client = client.clone();
-                async move {
-                    let resp = client.get(&url).send().await.ok()?;
-                    if !resp.status().is_success() {
-                        return None;
-                    }
-                    resp.json::<MetaIconEntry>().await.ok()
-                }
-            })
-            .buffer_unordered(16)
-            .collect::<Vec<_>>();
-
-        let (fetched_avatars, weapon_res) = tokio::join!(avatar_fut, client.get(&weapon_url).send());
-
-        for item in fetched_avatars.into_iter().flatten() {
-            if !item.name.is_empty() && !item.icon.is_empty() {
-                map.insert(
-                    item.name,
-                    format!("{STATIC_ICON_HOST}/static/raw/AvatarIcon/{}.png", item.icon),
-                );
-            }
-        }
-
-        if let Ok(resp) = weapon_res {
-            if resp.status().is_success() {
-                if let Ok(list) = resp.json::<Vec<MetaIconEntry>>().await {
-                    for item in list {
-                        if !item.name.is_empty() && !item.icon.is_empty() {
-                            map.insert(
-                                item.name,
-                                format!("{STATIC_ICON_HOST}/static/raw/EquipIcon/{}.png", item.icon),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-
-        map
+        let mut cache = self.icon_cache.write().await;
+        Arc::clone(cache.get_or_insert_with(|| {
+            let icons = local_icons(&self.ctx.paths().data_dir).unwrap_or_else(|error| {
+                log::warn!("本地资源索引不可用，使用内置索引：{error}");
+                parse_icons(BUILTIN_INDEX).unwrap_or_default()
+            });
+            Arc::new(icons)
+        }))
     }
 
     fn load_archive(&self, uid: &str) -> AppResult<GachaArchive> {
@@ -1140,14 +1046,6 @@ struct OverseaGachaToken {
 }
 
 #[derive(Debug, Deserialize)]
-struct MetaIconEntry {
-    #[serde(rename = "Name", default)]
-    name: String,
-    #[serde(rename = "Icon", default)]
-    icon: String,
-}
-
-#[derive(Debug, Deserialize)]
 struct GenAuthKeyResp {
     authkey: String,
     authkey_ver: u32,
@@ -1188,6 +1086,32 @@ struct UigfV4Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundled_official_icons_ignore_old_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("gacha_icons_v2.json"), r#"{"胡桃":"https://example.org"}"#).unwrap();
+        let icons = local_icons(dir.path()).unwrap();
+        assert!(icons.len() >= 379);
+        assert!(icons["胡桃"].ends_with("/UI_AvatarIcon_Hutao.png"));
+        assert!(icons["芙宁娜"].starts_with("https://act-webstatic.mihoyo.com/"));
+        assert!(icons.contains_key("护摩之杖"));
+    }
+
+    #[test]
+    fn local_index_requires_official_https_hosts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("resource-index.json");
+        let mut index: serde_json::Value = serde_json::from_slice(BUILTIN_INDEX).unwrap();
+        index["avatars"]["新角色"] = index["avatars"]["胡桃"].clone();
+        fs::write(&path, index.to_string()).unwrap();
+        assert!(local_icons(dir.path()).unwrap().contains_key("新角色"));
+        for bad in ["https://upload-bbs.mihoyo.com.example.org/image.png", "http://fastcdn.mihoyo.com/a"] {
+            index["avatars"]["新角色"] = json!(bad);
+            fs::write(&path, index.to_string()).unwrap();
+            assert!(local_icons(dir.path()).is_err());
+        }
+    }
 
     #[test]
     fn manual_url_parses_authkey() {

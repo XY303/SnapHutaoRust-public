@@ -33,7 +33,27 @@ struct CachedBackgrounds {
     items: Vec<LauncherBackground>,
 }
 
+// 所有自动签到账号共用，上一条请求结束（包括失败）后再计时。
+#[derive(Default)]
+struct AutoSignInGate(tokio::sync::Mutex<Option<tokio::time::Instant>>);
+
+impl AutoSignInGate {
+    async fn run<T>(&self, automatic: bool, request: impl std::future::Future<Output = T>) -> T {
+        if !automatic {
+            return request.await;
+        }
+        let mut next = self.0.lock().await;
+        if let Some(deadline) = *next {
+            tokio::time::sleep_until(deadline).await;
+        }
+        let result = request.await;
+        *next = Some(tokio::time::Instant::now() + Duration::from_secs(1));
+        result
+    }
+}
+
 pub struct HomeService {
+    auto_sign_in: AutoSignInGate,
     ctx: Arc<CoreContext>,
     ann_cache: RwLock<Option<CachedAnnouncements>>,
     bg_cache: RwLock<Option<CachedBackgrounds>>,
@@ -43,6 +63,7 @@ impl HomeService {
     pub fn new(ctx: Arc<CoreContext>) -> Self {
         Self {
             ctx,
+            auto_sign_in: AutoSignInGate::default(),
             ann_cache: RwLock::new(None),
             bg_cache: RwLock::new(None),
         }
@@ -338,7 +359,7 @@ impl HomeService {
     }
 
     /// 获取指定角色本月签到状态。
-    pub async fn get_sign_in_status(&self, uid: String) -> AppResult<SignInStatus> {
+    pub async fn get_sign_in_status(&self, uid: String, automatic: bool) -> AppResult<SignInStatus> {
         let account_svc = AccountService::new(self.ctx.clone());
         let creds = account_svc.get_credentials_for_uid(&uid).await?;
         let region = Region::from_uid(&uid)?;
@@ -364,33 +385,30 @@ impl HomeService {
             )
         };
 
-        let home_headers = sign_in_headers(&creds, is_oversea, false)?;
-        let info_headers = sign_in_headers(&creds, is_oversea, !is_oversea)?;
-
         let client = self.ctx.http().client();
         let (home_res, info_res) = tokio::try_join!(
-            async {
+            self.auto_sign_in.run(automatic, async {
                 Ok::<_, AppError>(
                     client
                         .get(&home_url)
-                        .headers(home_headers)
+                        .headers(sign_in_headers(&creds, is_oversea, false)?)
                         .send()
                         .await?
                         .json::<HoyolabResponse<SignInHomeData>>()
                         .await?,
                 )
-            },
-            async {
+            }),
+            self.auto_sign_in.run(automatic, async {
                 Ok::<_, AppError>(
                     client
                         .get(&info_url)
-                        .headers(info_headers)
+                        .headers(sign_in_headers(&creds, is_oversea, !is_oversea)?)
                         .send()
                         .await?
                         .json::<HoyolabResponse<SignInInfoData>>()
                         .await?,
                 )
-            }
+            })
         )?;
 
         let home_data = home_res.into_result()?;
@@ -418,18 +436,18 @@ impl HomeService {
     }
 
     /// 执行今日签到。
-    pub async fn sign_in(&self, uid: String) -> AppResult<SignInStatus> {
-        self.execute_sign_action(&uid, false).await?;
-        self.get_sign_in_status(uid).await
+    pub async fn sign_in(&self, uid: String, automatic: bool) -> AppResult<SignInStatus> {
+        self.execute_sign_action(&uid, false, automatic).await?;
+        self.get_sign_in_status(uid, automatic).await
     }
 
     /// 补签。
     pub async fn resign(&self, uid: String) -> AppResult<SignInStatus> {
-        self.execute_sign_action(&uid, true).await?;
-        self.get_sign_in_status(uid).await
+        self.execute_sign_action(&uid, true, false).await?;
+        self.get_sign_in_status(uid, false).await
     }
 
-    async fn execute_sign_action(&self, uid: &str, is_resign: bool) -> AppResult<()> {
+    async fn execute_sign_action(&self, uid: &str, is_resign: bool, automatic: bool) -> AppResult<()> {
         let account_svc = AccountService::new(self.ctx.clone());
         let creds = account_svc.get_credentials_for_uid(uid).await?;
         let region = Region::from_uid(uid)?;
@@ -444,24 +462,26 @@ impl HomeService {
             (true, true) => format!("https://sg-hk4e-api.hoyoverse.com/event/sol/resign?lang={lang}"),
         };
 
-        let headers = sign_in_headers(&creds, is_oversea, !is_oversea)?;
         let body = json!({
             "act_id": act_id,
             "region": region.as_str(),
             "uid": uid,
         });
 
-        let resp: HoyolabResponse<SignInResultData> = self
-            .ctx
-            .http()
-            .client()
-            .post(&url)
-            .headers(headers)
-            .json(&body)
-            .send()
-            .await?
-            .json()
-            .await?;
+        let resp = self.auto_sign_in.run(automatic, async {
+            Ok::<_, AppError>(
+                self.ctx
+                    .http()
+                    .client()
+                    .post(&url)
+                    .headers(sign_in_headers(&creds, is_oversea, !is_oversea)?)
+                    .json(&body)
+                    .send()
+                    .await?
+                    .json::<HoyolabResponse<SignInResultData>>()
+                    .await?,
+            )
+        }).await?;
 
         if resp.retcode == -5003 {
             // 今日已签到，视为幂等成功
@@ -677,4 +697,26 @@ struct HoyoPlayLinkAsset {
 struct HoyoPlayVideoAsset {
     #[serde(default)]
     url: String,
+}
+
+#[cfg(test)]
+mod auto_sign_in_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn spaces_automatic_requests_even_after_failure() {
+        let gate = AutoSignInGate::default();
+        let (finished, started) = tokio::join!(
+            biased;
+            gate.run(true, async {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Err::<(), _>(Instant::now())
+            }),
+            gate.run(true, async { Instant::now() }),
+        );
+        assert!(started.duration_since(finished.unwrap_err()) >= Duration::from_secs(1));
+        tokio::time::timeout(Duration::from_millis(100), gate.run(false, async {}))
+            .await
+            .expect("manual sign-in bypasses the interval");
+    }
 }

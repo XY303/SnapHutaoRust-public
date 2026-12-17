@@ -24,6 +24,7 @@ pub struct ConversionItem {
 pub enum ItemStatus {
     Pending,
     Running,
+    Waiting,
     Completed,
 }
 

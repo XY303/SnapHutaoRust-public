@@ -25,6 +25,7 @@ export const OPERATION_LABELS = {
 export const STATUS_LABELS = {
   pending: '等待中',
   running: '进行中',
+  waiting: '等待网络',
   completed: '已完成',
 };
 

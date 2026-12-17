@@ -1,4 +1,6 @@
 <script setup>
+import AppIcon from './AppIcon.vue';
+
 defineProps({
   columns: { type: Array, required: true },
   rows: { type: Array, required: true },
@@ -8,7 +10,7 @@ defineProps({
 
 <template>
   <div v-if="!rows || rows.length === 0" class="card empty-state">
-    <div class="page-header-title">📭</div>
+    <AppIcon name="inbox" :size="32" :stroke-width="1.5" class="empty-state-icon" />
     <strong>{{ emptyText }}</strong>
     <small>当前筛选条件下没有可展示的记录。</small>
   </div>

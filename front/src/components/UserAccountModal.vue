@@ -12,6 +12,8 @@ import {
 import { api, BackendError } from '../api/index.js';
 import ModalDialog from './ModalDialog.vue';
 import ToggleSwitch from './ToggleSwitch.vue';
+import AppIcon from './AppIcon.vue';
+import IconSwap from './IconSwap.vue';
 
 const props = defineProps({ modelValue: Boolean });
 const emit = defineEmits(['update:modelValue']);
@@ -663,21 +665,17 @@ async function openThirdPartyWebview(provider) {
             aria-label="添加账号"
             @click="openAddWizard"
           >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
+            <AppIcon name="plus" :size="16" :stroke-width="2" />
           </button>
         </div>
 
         <div class="account-menu-body">
           <div v-if="!hasAccounts" class="empty-state account-menu-empty">
-            <div class="avatar-circle" style="width: 44px; height: 44px; font-size: 18px">旅</div>
+            <div class="avatar-circle account-empty-avatar">旅</div>
             <strong>尚未登录米哈游 / HoYoLAB 账号</strong>
             <small>登录后可同步祈愿记录、查看实时便笺、进行米游社每日签到</small>
-            <button type="button" class="btn btn-primary btn-sm icon-text-btn" @click="openAddWizard">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
+            <button type="button" class="btn btn-primary btn-sm has-leading-icon" @click="openAddWizard">
+              <AppIcon name="plus" :size="14" :stroke-width="2" />
               <span>立即添加账号</span>
             </button>
           </div>
@@ -704,21 +702,12 @@ async function openThirdPartyWebview(provider) {
                     aria-label="刷新账号"
                     @click="refreshUser(user.aid)"
                   >
-                    <svg
+                    <AppIcon
+                      name="refresh"
+                      :size="15"
+                      :stroke-width="2"
                       :class="{ 'anim-spin': refreshingAid === user.aid }"
-                      viewBox="0 0 24 24"
-                      width="15"
-                      height="15"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                      <path d="M21 3v6h-6" />
-                    </svg>
+                    />
                   </button>
                   <button
                     type="button"
@@ -727,12 +716,7 @@ async function openThirdPartyWebview(provider) {
                     aria-label="移除账号"
                     @click="removeUser(user.aid)"
                   >
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M3 6h18" />
-                      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-                      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                      <path d="M10 11v6M14 11v6" />
-                    </svg>
+                    <AppIcon name="trash" :size="15" :stroke-width="2" />
                   </button>
                 </div>
               </div>
@@ -760,9 +744,7 @@ async function openThirdPartyWebview(provider) {
                     title="当前使用"
                     aria-hidden="true"
                   >
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M5 12.5l4.5 4.5L19 7.5" />
-                    </svg>
+                    <AppIcon name="check" :size="16" :stroke-width="2" />
                   </span>
                 </button>
               </div>
@@ -775,21 +757,7 @@ async function openThirdPartyWebview(provider) {
             class="account-menu-footer-label"
             title="启动应用时自动为全部已登录角色执行每日签到"
           >
-            <svg
-              viewBox="0 0 24 24"
-              width="15"
-              height="15"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
-              <rect x="3" y="4" width="18" height="18" rx="2.5" />
-              <path d="M16 2v4M8 2v4M3 10h18" />
-              <path d="M9 16l2 2 4-4" />
-            </svg>
+            <AppIcon name="calendar-check" :size="15" :stroke-width="2" />
             <span>启动自动签到</span>
           </div>
           <ToggleSwitch
@@ -869,36 +837,11 @@ async function openThirdPartyWebview(provider) {
           :aria-label="opt.label"
           @click="loginTab = opt.value"
         >
-          <!-- 扫码 -->
-          <svg v-if="opt.value === 'qr'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="7" height="7" rx="1.5" />
-            <rect x="14" y="3" width="7" height="7" rx="1.5" />
-            <rect x="3" y="14" width="7" height="7" rx="1.5" />
-            <path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2" />
-          </svg>
-          <!-- 短信验证码 -->
-          <svg v-else-if="opt.value === 'sms'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
-            <path d="M10 18h4M9.5 8.5h5M9.5 11.5h3.5" />
-          </svg>
-          <!-- 邮箱密码 -->
-          <svg v-else-if="opt.value === 'password'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4" y="10.5" width="16" height="10" rx="2" />
-            <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" />
-            <circle cx="12" cy="15.5" r="1.2" fill="currentColor" />
-          </svg>
-          <!-- 第三方 WebView -->
-          <svg v-else-if="opt.value === 'thirdParty'" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M3.5 9h17M3.5 15h17M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" />
-          </svg>
-          <!-- Cookie / SToken -->
-          <svg v-else viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 3a9 9 0 1 0 9 9 3.5 3.5 0 0 1-3.5-3.5A3.5 3.5 0 0 1 14 5a3.5 3.5 0 0 1-2-2z" />
-            <circle cx="8.5" cy="10.5" r="1" fill="currentColor" />
-            <circle cx="10.5" cy="15.5" r="1" fill="currentColor" />
-            <circle cx="15" cy="13.5" r="1" fill="currentColor" />
-          </svg>
+          <AppIcon v-if="opt.value === 'qr'" name="qr-code" :size="20" :stroke-width="2" />
+          <AppIcon v-else-if="opt.value === 'sms'" name="smartphone" :size="20" :stroke-width="2" />
+          <AppIcon v-else-if="opt.value === 'password'" name="lock" :size="20" :stroke-width="2" />
+          <AppIcon v-else-if="opt.value === 'thirdParty'" name="globe" :size="20" :stroke-width="2" />
+          <AppIcon v-else name="cookie" :size="20" :stroke-width="2" />
         </button>
       </div>
 
@@ -908,7 +851,7 @@ async function openThirdPartyWebview(provider) {
         <template v-if="loginTab === 'qr'">
           <div class="login-qr-wrap">
             <div v-if="qrSession?.qrSvg" class="login-qr-box" v-html="qrSession.qrSvg" />
-            <div style="display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0">
+            <div class="login-qr-status">
               <span
                 :class="[
                   'badge',
@@ -924,10 +867,7 @@ async function openThirdPartyWebview(provider) {
                 aria-label="刷新二维码"
                 @click="startQrLogin"
               >
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                  <path d="M21 3v6h-6" />
-                </svg>
+                <AppIcon name="refresh" :size="15" :stroke-width="2" />
               </button>
             </div>
           </div>
@@ -940,9 +880,8 @@ async function openThirdPartyWebview(provider) {
             <input
               v-model="smsCode"
               type="text"
-              class="input"
+              class="input login-flex-input"
               placeholder="6 位短信验证码"
-              style="flex: 1"
               @keyup.enter="submitSmsLogin"
             />
             <button
@@ -967,9 +906,8 @@ async function openThirdPartyWebview(provider) {
               <input
                 v-model="osEmailCode"
                 type="text"
-                class="input"
+                class="input login-flex-input"
                 placeholder="6 位邮箱验证码"
-                style="flex: 1"
                 @keyup.enter="confirmOverseaEmailVerify"
               />
               <button type="button" class="btn btn-sm" :disabled="loading" @click="sendOverseaEmailCode()">
@@ -978,7 +916,7 @@ async function openThirdPartyWebview(provider) {
             </div>
             <div class="chip-group">
               <button type="button" class="btn" @click="osVerifyInfo = null">返回</button>
-              <button type="button" class="btn btn-primary" style="flex: 1" :disabled="loading" @click="confirmOverseaEmailVerify">
+              <button type="button" class="btn btn-primary login-flex-input" :disabled="loading" @click="confirmOverseaEmailVerify">
                 {{ loading ? '验证中...' : '验证并登录' }}
               </button>
             </div>
@@ -989,9 +927,8 @@ async function openThirdPartyWebview(provider) {
               <input
                 v-model="osPassword"
                 :type="showOsPassword ? 'text' : 'password'"
-                class="input"
+                class="input login-flex-input"
                 placeholder="密码"
-                style="flex: 1"
                 @keyup.enter="submitOverseaPasswordLogin"
               />
               <button
@@ -1001,16 +938,14 @@ async function openThirdPartyWebview(provider) {
                 :aria-label="showOsPassword ? '隐藏密码' : '显示密码'"
                 @click="showOsPassword = !showOsPassword"
               >
-                <svg v-if="showOsPassword" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 18c-6.5 0-10-6-10-6a18.5 18.5 0 0 1 5.06-5.94" />
-                  <path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 6 10 6a18.5 18.5 0 0 1-2.16 3.19" />
-                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                  <path d="M3 3l18 18" />
-                </svg>
-                <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
+                <IconSwap :active="showOsPassword">
+                  <template #inactive>
+                    <AppIcon name="eye" :size="16" :stroke-width="2" />
+                  </template>
+                  <template #active>
+                    <AppIcon name="eye-off" :size="16" :stroke-width="2" />
+                  </template>
+                </IconSwap>
               </button>
             </div>
             <button type="button" class="btn btn-primary" :disabled="loading" @click="submitOverseaPasswordLogin">
@@ -1021,8 +956,8 @@ async function openThirdPartyWebview(provider) {
 
         <!-- 4. 国际服第三方 WebView 登录 -->
         <template v-else-if="loginTab === 'thirdParty'">
-          <small style="color: var(--text-secondary)">点击下方渠道将在内置 WebView 中打开官方登录页：</small>
-          <div class="auto-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr))">
+          <small class="login-hint-text">点击下方渠道将在内置 WebView 中打开官方登录页：</small>
+          <div class="login-provider-grid">
             <button
               v-for="p in THIRD_PARTY_PROVIDERS"
               :key="p.id"
@@ -1040,18 +975,18 @@ async function openThirdPartyWebview(provider) {
           <textarea
             v-model="rawCookie"
             rows="4"
-            class="input"
+            class="input login-cookie-textarea"
             :placeholder="serverRegion === 'os' ? '粘贴 HoYoLAB Cookie (ltuid_v2=...; ltoken_v2=...; cookie_token_v2=...)' : '粘贴米游社 Cookie (stuid=...; stoken=...; mid=...)'"
           />
           <div class="kv-item">
             <small v-if="cookieValidation.hint" :class="cookieValidation.ok ? 'badge badge-success' : 'badge badge-warning'">
               {{ cookieValidation.hint }}
             </small>
-            <button type="button" class="btn btn-ghost btn-sm" style="margin-left: auto" @click="showCookieHint = !showCookieHint">
+            <button type="button" class="btn btn-ghost btn-sm login-hint-toggle" @click="showCookieHint = !showCookieHint">
               {{ showCookieHint ? '收起格式说明' : '查看格式说明' }}
             </button>
           </div>
-          <small v-if="showCookieHint" style="color: var(--text-secondary); line-height: 1.5">
+          <small v-if="showCookieHint" class="login-cookie-hint">
             支持包含 <code>stuid</code> / <code>account_id</code> 与 <code>stoken</code> / <code>ltoken</code> / <code>cookie_token</code> 的分号分隔 Cookie 字符串；国服仅需 <code>stuid</code> + <code>stoken</code> + <code>mid</code> 即可自动换取完整凭据。
           </small>
           <button type="button" class="btn btn-primary" :disabled="loading || !cookieValidation.ok" @click="submitCookieLogin">
@@ -1062,11 +997,8 @@ async function openThirdPartyWebview(provider) {
     </div>
 
     <template #footer="{ close }">
-      <button v-if="hasAccounts" type="button" class="btn icon-text-btn" style="margin-right: auto" @click="backToList">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M19 12H5" />
-          <path d="M12 19l-7-7 7-7" />
-        </svg>
+      <button v-if="hasAccounts" type="button" class="btn has-leading-icon login-back-btn" @click="backToList">
+        <AppIcon name="arrow-left" :size="15" :stroke-width="2" directional />
         <span>返回账号列表</span>
       </button>
       <button type="button" class="btn" @click="close">关闭</button>
@@ -1085,11 +1017,10 @@ async function openThirdPartyWebview(provider) {
   background: var(--bg-glass-strong);
   backdrop-filter: blur(22px) saturate(160%);
   -webkit-backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  border: 1px solid transparent;
+  border-radius: var(--radius-popover);
+  box-shadow: var(--shadow-overlay);
   overflow: hidden;
-  will-change: transform, opacity;
 }
 
 .account-menu-header {
@@ -1124,22 +1055,29 @@ async function openThirdPartyWebview(provider) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px;
+  overscroll-behavior: contain;
+  padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 6px;
 }
 
 .account-menu-empty {
   padding: 18px 12px;
 }
 
+.account-empty-avatar {
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+}
+
 .account-menu-group {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px;
-  border-radius: var(--radius-md);
+  padding: 6px;
+  border-radius: var(--radius-menu);
   background: var(--bg-inset);
   border: 1px solid var(--border-subtle);
 }
@@ -1204,7 +1142,7 @@ async function openThirdPartyWebview(provider) {
   width: 28px;
   height: 28px;
   padding: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -1213,21 +1151,33 @@ async function openThirdPartyWebview(provider) {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+  transition-property: background-color, border-color, color, scale;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: ease-out;
 }
 
-.icon-action-btn:hover:not(:disabled) {
-  background: var(--sidebar-item-hover-bg);
-  border-color: var(--border-default);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .icon-action-btn:hover:not(:disabled) {
+    background: var(--sidebar-item-hover-bg);
+    border-color: var(--border-default);
+    color: var(--text-primary);
+  }
+
+  .icon-action-btn.primary:hover:not(:disabled) {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .icon-action-btn.danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+    color: var(--danger);
+  }
 }
 
-.icon-action-btn:active:not(:disabled) {
-  transform: scale(0.94);
+.icon-action-btn:not(:disabled):active {
+  scale: 0.96;
 }
 
 .icon-action-btn:disabled {
@@ -1238,25 +1188,7 @@ async function openThirdPartyWebview(provider) {
 .icon-action-btn.primary {
   background: var(--accent-soft);
   border-color: var(--accent-border);
-  color: var(--accent);
-}
-
-.icon-action-btn.primary:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
-}
-
-.icon-action-btn.danger:hover:not(:disabled) {
-  background: var(--danger-soft);
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-.icon-text-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  color: var(--accent-text);
 }
 
 .account-menu-roles {
@@ -1272,25 +1204,24 @@ async function openThirdPartyWebview(provider) {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  transition:
-    background var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+  transition: background-color 100ms ease-out, border-color 100ms ease-out;
 }
 
-.account-menu-role:hover:not(.active) {
-  background: var(--bg-card-hover);
-  border-color: var(--border-strong);
+@media (hover: hover) {
+  .account-menu-role:hover:not(.active) {
+    background: var(--bg-card-hover);
+    border-color: var(--border-strong);
+  }
 }
 
 .account-menu-role:active:not(.active) {
-  transform: scale(0.99);
+  background: var(--surface-active);
 }
 
 .account-menu-role.active {
@@ -1322,7 +1253,7 @@ async function openThirdPartyWebview(provider) {
 }
 
 .account-menu-check {
-  color: var(--accent);
+  color: var(--accent-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1354,16 +1285,78 @@ async function openThirdPartyWebview(provider) {
   flex-shrink: 0;
 }
 
-.account-menu-pop-enter-active,
+.login-qr-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.login-flex-input {
+  flex: 1;
+}
+
+.login-hint-text {
+  color: var(--text-secondary);
+}
+
+.login-provider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.login-cookie-textarea {
+  height: auto;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.login-hint-toggle {
+  margin-left: auto;
+}
+
+.login-cookie-hint {
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.login-back-btn {
+  margin-right: auto;
+}
+
+.account-menu-pop-enter-active {
+  transition: opacity 200ms ease-out;
+}
+
 .account-menu-pop-leave-active {
-  transition:
-    opacity var(--dur-fast) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
+  transition: opacity 150ms ease-out;
 }
 
 .account-menu-pop-enter-from,
 .account-menu-pop-leave-to {
   opacity: 0;
-  transform: scale(0.96) translateY(4px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account-menu-pop-enter-active {
+    transition: opacity 250ms var(--ease-spring), transform 250ms var(--ease-spring);
+  }
+
+  .account-menu-pop-leave-active {
+    transition: opacity 150ms ease-out, transform 150ms ease-out;
+  }
+
+  .account-menu-pop-enter-from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+
+  .account-menu-pop-leave-to {
+    opacity: 0;
+    transform: scale(0.98) translateY(4px);
+  }
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   appState,
@@ -12,6 +12,8 @@ import {
 import { api } from '../api/index.js';
 import ModalDialog from '../components/ModalDialog.vue';
 import CachedImg from '../components/CachedImg.vue';
+import AppIcon from '../components/AppIcon.vue';
+import { normalizeRichTextHtml } from '../utils/contrast.js';
 
 const router = useRouter();
 
@@ -50,6 +52,20 @@ const CARDS_REENTER_GRACE_MS = 1500;
 let cardsExpandTimer = null;
 let cardsCollapseTimer = null;
 let cardsLastCollapsedAt = 0;
+
+const stackInnerRef = ref(null);
+const stackHeight = ref('auto');
+let stackResizeObserver = null;
+
+function updateStackHeight() {
+  const el = stackInnerRef.value;
+  if (!el || typeof window === 'undefined') return;
+  const maxPx = Math.floor(window.innerHeight * 0.75);
+  const measured = Math.min(el.offsetHeight, maxPx);
+  if (measured > 0) {
+    stackHeight.value = `${measured}px`;
+  }
+}
 
 const cardsExpanded = computed(() => !appState.homeCardsCollapsed || cardsHovered.value);
 
@@ -199,12 +215,27 @@ async function loadHomeData() {
 }
 
 let unmounted = false;
-onMounted(loadHomeData);
+onMounted(async () => {
+  loadHomeData();
+  await nextTick();
+  updateStackHeight();
+  if (typeof ResizeObserver !== 'undefined' && stackInnerRef.value) {
+    stackResizeObserver = new ResizeObserver(updateStackHeight);
+    stackResizeObserver.observe(stackInnerRef.value);
+  }
+  window.addEventListener('resize', updateStackHeight);
+});
 onUnmounted(() => {
   unmounted = true;
   clearCardsTimers();
+  if (stackResizeObserver) {
+    stackResizeObserver.disconnect();
+    stackResizeObserver = null;
+  }
+  window.removeEventListener('resize', updateStackHeight);
 });
 watch(() => appState.activeGameUid, loadHomeData);
+watch(() => appState.homeCards, () => nextTick(updateStackHeight), { deep: true });
 
 const launchStatusText = ref('');
 
@@ -308,6 +339,10 @@ function openAnnouncement(item) {
   activeAnnouncement.value = item;
   showAnnModal.value = true;
 }
+
+const normalizedAnnouncementContent = computed(() =>
+  normalizeRichTextHtml(activeAnnouncement.value?.content || '', appState.theme)
+);
 </script>
 
 <template>
@@ -358,7 +393,8 @@ function openAnnouncement(item) {
             title="自定义主页卡片"
             @click="router.push({ path: '/settings', query: { section: 'home-cards', t: Date.now() } })"
           >
-            ⚙ 自定义卡片
+            <AppIcon name="sliders" :size="13" :stroke-width="2" />
+            <span>自定义卡片</span>
           </button>
         </div>
       </div>
@@ -377,8 +413,9 @@ function openAnnouncement(item) {
           @mouseenter="onCardsMouseEnter"
           @mouseleave="onCardsMouseLeave"
         >
-          <div class="home-card-stack-wrap">
+          <div class="home-card-stack-wrap" :style="{ '--stack-height': stackHeight }">
             <div class="home-card-stack">
+              <div ref="stackInnerRef" class="home-card-stack-inner">
           <template v-for="c in scrollableCards" :key="c.id">
             <!-- 实时便笺（精简） -->
             <section
@@ -393,9 +430,10 @@ function openAnnouncement(item) {
                   type="button"
                   class="home-icon-btn"
                   title="刷新便笺"
+                  aria-label="刷新便笺"
                   @click.stop="refreshDailyNote"
                 >
-                  <span :class="{ 'anim-spin': dailySpinning }">⟳</span>
+                  <AppIcon name="refresh" :size="13" :stroke-width="2" :class="{ 'anim-spin': dailySpinning }" />
                 </button>
               </header>
               <div class="home-resin-strip">
@@ -551,6 +589,7 @@ function openAnnouncement(item) {
               </div>
             </section>
           </template>
+              </div>
             </div>
           </div>
 
@@ -558,13 +597,12 @@ function openAnnouncement(item) {
             type="button"
             :class="['home-cards-collapse-bar', { minimized: !cardsExpanded }]"
             :title="appState.homeCardsCollapsed ? '点击固定展开快捷卡片（悬停可临时展开）' : '点击向上折叠快捷卡片'"
+            :aria-label="cardsExpanded ? '折叠快捷卡片' : '展开快捷卡片'"
             :aria-expanded="cardsExpanded"
             @click="toggleCardsCollapse"
           >
             <span :class="['home-collapse-chevron', { collapsed: !cardsExpanded }]" aria-hidden="true">
-              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 10l4-4 4 4" />
-              </svg>
+              <AppIcon name="chevron-up" :size="13" :stroke-width="2" />
             </span>
           </button>
         </div>
@@ -578,7 +616,7 @@ function openAnnouncement(item) {
               :title="activeAcc ? `切换账号或角色：${activeAcc.name} (${activeAcc.uid})` : '点击登录账号'"
               @click="openUserDialog($event)"
             >
-              <img src="/assets/home/UI_AvatarIcon_Side_Hutao.png" width="28" height="28" alt="" />
+              <img class="content-image" src="/assets/home/UI_AvatarIcon_Side_Hutao.png" width="28" height="28" alt="" />
               <div class="home-launch-account-text">
                 <strong>{{ activeAcc ? activeAcc.name : '未登录账号' }}</strong>
                 <small>{{ activeAcc ? `${activeAcc.server} · Lv.${activeAcc.level}` : '点击登录米哈游账号' }}</small>
@@ -588,9 +626,10 @@ function openAnnouncement(item) {
               type="button"
               class="home-launch-setting-btn"
               title="启动选项与路径配置"
+              aria-label="启动选项与路径配置"
               @click="router.push('/launch-game')"
             >
-              ⚙
+              <AppIcon name="settings" :size="16" :stroke-width="1.5" />
             </button>
           </div>
 
@@ -615,8 +654,8 @@ function openAnnouncement(item) {
 
     <ModalDialog v-model="showAnnModal" :title="activeAnnouncement?.title || '公告详情'">
       <small v-if="activeAnnouncement?.startTime">发布时间：{{ formatDate(activeAnnouncement.startTime) }}</small>
-      <CachedImg v-if="activeAnnouncement?.banner" :src="activeAnnouncement.banner" alt="" style="width: 100%; border-radius: 8px; margin: 8px 0" />
-      <div v-if="activeAnnouncement?.content" style="max-height: 50vh; overflow-y: auto; line-height: 1.5" v-html="activeAnnouncement.content" />
+      <CachedImg v-if="activeAnnouncement?.banner" :src="activeAnnouncement.banner" alt="" class="content-image ann-banner" />
+      <div v-if="normalizedAnnouncementContent" class="ann-content-scroll" v-html="normalizedAnnouncementContent" />
       <p v-else>{{ activeAnnouncement?.subtitle }}</p>
       <template #footer="{ close }">
         <button type="button" class="btn btn-primary" @click="close">关闭</button>
@@ -624,3 +663,58 @@ function openAnnouncement(item) {
     </ModalDialog>
   </div>
 </template>
+
+<style scoped>
+.home-card-stack-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ann-banner {
+  width: 100%;
+  border-radius: var(--radius-sm);
+  margin: 4px 0;
+}
+
+.ann-content-scroll {
+  max-height: 50vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+.ann-content-scroll :deep(p),
+.ann-content-scroll :deep(ul),
+.ann-content-scroll :deep(ol) {
+  margin-bottom: 8px;
+}
+
+.ann-content-scroll :deep(a) {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ann-content-scroll :deep(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-xs);
+  outline: 1px solid var(--image-outline);
+  outline-offset: -1px;
+  margin: 6px 0;
+}
+
+.ann-content-scroll :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.ann-content-scroll :deep(th),
+.ann-content-scroll :deep(td) {
+  border: 1px solid var(--border-subtle);
+  padding: 6px 8px;
+}
+</style>

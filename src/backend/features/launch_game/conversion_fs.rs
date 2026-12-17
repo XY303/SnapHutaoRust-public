@@ -1,4 +1,4 @@
-//! 同卷暂存、备份以及中断后的文件恢复。
+//! 同卷暂存、互斥以及中断后的文件恢复。
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::backend::core::{AppError, AppResult};
 
-const WORK_NAME: &str = ".snap-hutao-conversion";
+const LEGACY_WORK: &str = ".snap-hutao-conversion";
+pub(super) const STAGE: &str = ".hutao-stage";
+pub(super) const LOCK: &str = ".hutao-convert.lock";
 
 pub(super) struct ConversionFiles<'a> {
     pub root: &'a Path,
@@ -19,30 +21,54 @@ pub(super) struct ConversionFiles<'a> {
 
 impl<'a> ConversionFiles<'a> {
     pub fn open(root: &'a Path) -> AppResult<Self> {
-        let work = checked_path(root, Path::new(WORK_NAME))?;
-        fs::create_dir_all(&work)?;
-        let lock_path = checked_path(root, &Path::new(WORK_NAME).join("lock"))?;
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(lock_path)?;
+        let work = checked_path(root, Path::new(STAGE))?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            // FILE_FLAG_DELETE_ON_CLOSE：进程中断时也由系统释放锁文件。
+            options
+                .create_new(true)
+                .share_mode(0)
+                .custom_flags(0x04000000);
+        }
+        #[cfg(not(windows))]
+        options.create(true).truncate(false);
+        let lock = options
+            .open(checked_path(root, Path::new(LOCK))?)
+            .map_err(|error| AppError::internal(format!("无法锁定游戏目录以进行转换：{error}")))?;
+
         lock.try_lock()
             .map_err(|error| AppError::internal(format!("无法锁定游戏目录以进行转换：{error}")))?;
-        let journal = checked_path(root, &Path::new(WORK_NAME).join("pending.jsonl"))?;
+        let journal = checked_path(root, &Path::new(STAGE).join("pending.jsonl"))?;
         let files = Self {
             root,
             work,
             journal,
             _lock: lock,
         };
-        files.recover()?;
+        // 只为恢复旧版未完成的事务打开已有锁。
+        let legacy = checked_path(root, &Path::new(LEGACY_WORK).join("pending.jsonl"))?;
+        if metadata(&legacy)?.is_some() {
+            let old_lock = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(checked_path(root, &Path::new(LEGACY_WORK).join("lock"))?)?;
+            old_lock
+                .try_lock()
+                .map_err(|error| AppError::internal(format!("无法锁定旧版转换目录：{error}")))?;
+            files.recover(&legacy)?;
+        }
+        files.recover(&files.journal)?;
         files.cleanup_preparation()?;
         Ok(files)
     }
 
     fn cleanup_preparation(&self) -> AppResult<()> {
+        if metadata(&self.work)?.is_none() {
+            return Ok(());
+        }
         for entry in fs::read_dir(&self.work)? {
             let entry = entry?;
             if entry
@@ -63,46 +89,21 @@ impl<'a> ConversionFiles<'a> {
         Ok(())
     }
 
-    pub fn backup_directories(&self) -> AppResult<Vec<PathBuf>> {
-        let work = self
-            .work
-            .strip_prefix(self.root)
-            .expect("转换目录位于游戏目录内");
-        let backups = work.join("backups");
-        let absolute = checked_path(self.root, &backups)?;
-        let entries = match fs::read_dir(absolute) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(error) => return Err(error.into()),
-        };
-        let mut dirs = Vec::new();
-        for entry in entries {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                dirs.push((
-                    entry.metadata()?.modified()?,
-                    backups.join(entry.file_name()),
-                ));
+    pub fn pending(root: &Path) -> AppResult<bool> {
+        for dir in [STAGE, LEGACY_WORK] {
+            if metadata(&checked_path(root, &Path::new(dir).join("pending.jsonl"))?)?.is_some() {
+                return Ok(true);
             }
         }
-        dirs.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-        Ok(dirs.into_iter().map(|(_, path)| path).collect())
-    }
-
-    pub fn pending(root: &Path) -> AppResult<bool> {
-        Ok(metadata(&checked_path(
-            root,
-            &Path::new(WORK_NAME).join("pending.jsonl"),
-        )?)?
-        .is_some())
+        Ok(false)
     }
 
     pub fn needs_recovery(&self) -> bool {
         self.journal.exists()
     }
 
-    fn recover(&self) -> AppResult<()> {
-        let raw = match fs::read(&self.journal) {
+    fn recover(&self, path: &Path) -> AppResult<()> {
+        let raw = match fs::read(path) {
             Ok(raw) => raw,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error.into()),
@@ -114,11 +115,11 @@ impl<'a> ConversionFiles<'a> {
             .map(serde_json::from_slice::<Rename>)
             .collect::<Result<Vec<_>, _>>()?;
         if records.last().is_some_and(|record| record.committed) {
-            fs::remove_file(&self.journal)?;
+            fs::remove_file(path)?;
             return Ok(());
         }
         // 每恢复一步就丢弃该条记录。再次中断时，剩余步骤仍可按逆序恢复。
-        let journal = OpenOptions::new().write(true).open(&self.journal)?;
+        let journal = OpenOptions::new().write(true).open(path)?;
         let mut end = raw
             .iter()
             .rposition(|&b| b == b'\n')
@@ -133,7 +134,7 @@ impl<'a> ConversionFiles<'a> {
                     return Err(AppError::internal(format!(
                         "无法恢复转换文件 {}，记录位于 {}",
                         from.display(),
-                        self.journal.display()
+                        path.display()
                     )));
                 }
             }
@@ -145,7 +146,7 @@ impl<'a> ConversionFiles<'a> {
             journal.sync_all()?;
         }
         drop(journal);
-        fs::remove_file(&self.journal)?;
+        fs::remove_file(path)?;
         Ok(())
     }
 
@@ -181,13 +182,26 @@ impl<'a> ConversionFiles<'a> {
                 }
                 Ok(())
             }
-            Err(error) => match self.recover() {
+            Err(error) => match self.recover(&self.journal) {
                 Ok(()) => Err(error),
                 Err(rollback) => Err(AppError::internal(format!(
                     "转换失败：{error}。自动恢复失败：{rollback}。恢复记录：{}",
                     self.journal.display()
                 ))),
             },
+        }
+    }
+}
+impl Drop for ConversionFiles<'_> {
+    fn drop(&mut self) {
+        // 仅移除空目录，保留未完成的下载和恢复记录。
+        if let Err(error) = fs::remove_dir(&self.work)
+            && !matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::DirectoryNotEmpty
+            )
+        {
+            log::warn!("无法清理暂存目录 {}：{error}", self.work.display());
         }
     }
 }
@@ -221,11 +235,7 @@ impl Transaction<'_> {
         Ok(())
     }
 
-    pub fn backup(&mut self, path: &Path, backup_dir: &Path) -> AppResult<()> {
-        self.backup_to(path, &backup_dir.join(path))
-    }
-
-    pub fn backup_to(&mut self, path: &Path, backup_path: &Path) -> AppResult<()> {
+    pub fn set_aside(&mut self, path: &Path, rollback: &Path) -> AppResult<()> {
         if let Some(meta) = metadata(&checked_path(self.root, path)?)? {
             if !meta.is_file() {
                 return Err(AppError::internal(format!(
@@ -233,7 +243,7 @@ impl Transaction<'_> {
                     path.display()
                 )));
             }
-            self.move_path(path, backup_path)?;
+            self.move_path(path, &rollback.join(path))?;
         }
         Ok(())
     }
@@ -281,7 +291,9 @@ pub(super) fn game_path(name: &str) -> AppResult<PathBuf> {
             || part
                 .chars()
                 .any(|c| c.is_control() || matches!(c, ':' | '<' | '>' | '"' | '|' | '?' | '*'))
-            || part.eq_ignore_ascii_case(WORK_NAME)
+            || [LEGACY_WORK, STAGE, LOCK]
+                .iter()
+                .any(|name| part.eq_ignore_ascii_case(name))
         {
             return Err(AppError::internal(format!("游戏资源路径无效：{name}")));
         }
