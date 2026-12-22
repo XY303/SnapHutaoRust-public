@@ -246,22 +246,26 @@ impl Shell {
             ))
             .child(general)
             .child(self.expander(
-                "cards",
-                "home",
-                "首页卡片显隐与排序",
+                Section {
+                    id: "cards",
+                    icon: "home",
+                    title: "首页卡片显隐与排序",
+                    expanded: false,
+                },
                 "勾选要在主页右侧展示的功能卡片并调整显示顺序（启动游戏固定在右下角且强制开启）",
                 cards,
-                false,
                 w,
                 cx,
             ))
             .child(self.expander(
-                "network",
-                "network",
-                "祈愿 UIGF 与网络模式",
+                Section {
+                    id: "network",
+                    icon: "network",
+                    title: "祈愿 UIGF 与网络模式",
+                    expanded: false,
+                },
                 "配置 UIGF 规范版本与服务器域名模式",
                 network,
-                false,
                 w,
                 cx,
             ))

@@ -235,7 +235,7 @@ impl Shell {
             .copied()
             .or_else(|| entries.clone().next())
             .unwrap();
-        let mut roster = p.card().gap(px(6.)).w(px(274.));
+        let mut roster = p.card().gap(px(6.)).w(px(274. * p.scale));
         if results.is_empty() {
             roster = roster.child(
                 col(10.)
@@ -268,7 +268,8 @@ impl Shell {
                     .border_1()
                     .border_color(p.line)
                     .cursor_pointer()
-                    .hover(move |b| b.bg(p.hover))
+                    .relative()
+                    .child(HoverTint(p.hover, 7.))
                     .when(i == current.0, |b| b.bg(p.tint).border_color(p.outline))
                     .when(k == 1, |b| {
                         b.child(p.badge(format!("{}★", e.stars), rarity(e.stars)))
@@ -394,6 +395,6 @@ impl Shell {
         col(16.)
             .child(p.header(icon, title, desc, div()))
             .child(filter.child(space()).child(search))
-            .child(row(10.).items_start().child(roster).child(detail))
+            .child(row(10. * p.scale).items_start().child(roster).child(detail))
     }
 }

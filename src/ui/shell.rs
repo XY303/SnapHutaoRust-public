@@ -3,7 +3,7 @@ impl Shell {
     fn toolbar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let p = self.paint;
         let mut bar = row(0.)
-            .h(px(44.))
+            .h(px((44. * p.scale).min(50.)))
             .w_full()
             .flex_none()
             .bg(p.bg)
@@ -210,10 +210,10 @@ impl Shell {
             );
         col(0.)
             .absolute()
-            .left(px(11.))
-            .top(px(11.))
-            .bottom(px(11.))
-            .w(px(58. + 156. * t))
+            .left(px(11. * p.scale))
+            .top(px(11. * p.scale))
+            .bottom(px(11. * p.scale))
+            .w(px((58. + 156. * t) * p.scale))
             .bg(if t > 0.01 {
                 p.pop.opacity(0.97)
             } else {
@@ -221,7 +221,7 @@ impl Shell {
             })
             .border_1()
             .border_color(p.line)
-            .rounded(px(19.))
+            .rounded(px(19. * p.scale))
             .shadow_lg()
             .overflow_hidden()
             .id("sidebar")
@@ -242,10 +242,20 @@ impl Shell {
         t: f32,
     ) -> Button {
         let p = self.paint;
+        let help = if wip {
+            format!("{label}（开发中）")
+        } else {
+            label.to_owned()
+        };
         row(0.)
             .id(id)
+            .when(t < 0.1, |r| {
+                r.tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(help.clone()).build(w, cx)
+                })
+            })
             .w_full()
-            .h(px(38.))
+            .h(px(38. * p.scale))
             .flex_none()
             .cursor_pointer()
             .rounded(px(10.))
@@ -263,7 +273,13 @@ impl Shell {
                 10.,
             ))
             .active(|el| el.opacity(0.75))
-            .child(center().w(px(38.)).h_full().flex_none().child(pic))
+            .child(
+                center()
+                    .w(px(38. + 58. * (p.scale - 1.)))
+                    .h_full()
+                    .flex_none()
+                    .child(pic),
+            )
             .when(t > 0.05, |r| {
                 r.pr(px(8.))
                     .gap(px(2.))
@@ -300,7 +316,7 @@ impl Shell {
         col(0.)
             .relative()
             .top(px((1. - t) * 8.))
-            .w(px(width * (0.98 + 0.02 * t)))
+            .w(px(width * p.scale * (0.98 + 0.02 * t)))
             .max_w(relative(0.93))
             .max_h(relative(0.93))
             .bg(p.pop)
@@ -371,11 +387,15 @@ impl Render for Shell {
         if !self.dialog_fade.target() && self.dialog_fade.done() {
             self.dialog = None
         }
+        let width = f32::from(w.viewport_size().width);
+        let height = f32::from(w.viewport_size().height);
+        let scale = ((11.2 + width * 0.0015 + height * 0.0016) / 14.0162).clamp(1., 1.283);
+        self.paint.scale = animate(w, cx, "dpi-layout", scale, None, 190);
+        self.paint.width = animate(w, cx, "pane-layout", width, None, 190);
         let p = self.paint;
         let t = self.page_fade.sample(w);
-        let width = f32::from(w.viewport_size().width);
-        let left = 82. + 156. * self.inset.sample(w);
-        let area = width - left - 22.;
+        let left = (82. + 156. * self.inset.sample(w)) * p.scale;
+        let area = p.width - left - 22. * p.scale;
         let home = self.page == Page::Home;
         let page = self.page_content(w, cx);
         #[cfg(windows)]
@@ -397,13 +417,17 @@ impl Render for Shell {
             .opacity(t)
             .when(home, |r| r.overflow_hidden())
             .when(!home, |r| {
-                r.pl(px(left)).pr(px(22.)).pt(px(12.)).pb(px(18.))
+                r.pl(px(left))
+                    .pr(px(22. * p.scale))
+                    .pt(px(12. * p.scale))
+                    .pb(px(18. * p.scale))
             })
             .id(("viewport", self.page as usize))
             .track_scroll(scroll)
             .when(!home, |r| r.overflow_y_scroll())
             .child(page.w_full().when(!home, |r| {
-                r.max_w(px((area * 0.94).clamp(952., 1512.))).mx_auto()
+                r.max_w(px((area * 0.94).clamp(952. * p.scale, 1512. * p.scale)))
+                    .mx_auto()
             }));
         let mut shell = div()
             .relative()
@@ -437,9 +461,13 @@ impl Render for Shell {
                     .child(dialog),
             );
         }
+        if self.menu.as_ref().is_some_and(Choices::closing_finished) {
+            self.menu = None;
+        }
         if let Some(menu) = &self.menu {
             shell = shell.child(menu.render(w, cx))
         }
+        media::finish_frame(w, cx);
         col(0.)
             .size_full()
             .bg(p
@@ -447,14 +475,16 @@ impl Render for Shell {
                 .opacity(if self.prefs.material == 3 { 0.80 } else { 0.96 }))
             .text_color(p.fg)
             .font_family("Microsoft YaHei UI")
-            .text_size(px(14.))
-            .line_height(px(20.))
+            .text_size(px(14. * p.scale))
+            .line_height(px(20. * p.scale))
             .border_1()
             .border_color(p.border)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|s, e: &KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
-                    if s.menu.take().is_none() {
+                    if let Some(menu) = s.menu.as_mut() {
+                        menu.dismiss()
+                    } else {
                         s.close()
                     }
                     cx.notify()

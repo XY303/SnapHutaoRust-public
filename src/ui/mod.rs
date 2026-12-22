@@ -27,7 +27,11 @@ pub fn run(services: Arc<Services>, rx: async_channel::Receiver<Event>, offline:
         .with_assets(Assets)
         .run(move |cx| {
             gpui_component::init(cx);
-            cx.set_global(media::Library(services.clone(), offline));
+            cx.set_global(media::Library(
+                services.clone(),
+                offline,
+                Default::default(),
+            ));
             let min = size(px(1150.), px(682.));
             let bounds = Bounds::centered(None, min, cx);
             cx.on_window_closed(|cx, _| {
@@ -122,6 +126,8 @@ struct Shell {
     gacha: gacha::ArchiveView,
     home: home::Home,
     users: Vec<MihoyoUser>,
+    accounts_epoch: u64,
+    status_epoch: u64,
     notes: Vec<DailyNote>,
     signed: SignInStatus,
     installation: Option<GameInstallation>,
@@ -193,6 +199,8 @@ impl Shell {
             api,
             offline,
             users: vec![],
+            accounts_epoch: 0,
+            status_epoch: 0,
             notes: vec![],
             signed: Default::default(),
             installation: None,
@@ -273,54 +281,90 @@ impl Shell {
         self.active().map(|a| a.uid.clone())
     }
     fn reload_users(&mut self, cx: &mut Context<Self>) {
-        self.job(
-            "users",
-            cx,
-            |api| async move {
-                Ok((
-                    api.account.list_users().await?,
-                    api.daily_note.list().await?,
-                ))
-            },
-            |s, (users, notes), cx| {
+        // A completed login or switch can race an earlier startup read.
+        // Let the newest read win rather than suppressing it as a duplicate.
+        self.accounts_epoch += 1;
+        let epoch = self.accounts_epoch;
+        let api = self.api.clone();
+        let task = tokio::spawn(async move {
+            Ok::<_, AppError>((
+                api.account.list_users().await?,
+                api.daily_note.list().await?,
+            ))
+        });
+        cx.spawn(async move |weak, cx| {
+            let result = task
+                .await
+                .unwrap_or_else(|e| Err(AppError::internal(e.to_string())));
+            let _ = weak.update(cx, |s, cx| {
+                if s.accounts_epoch != epoch {
+                    return;
+                }
+                let (users, notes) = match result {
+                    Ok(v) => v,
+                    Err(e) => {
+                        s.error(e, cx);
+                        return;
+                    }
+                };
                 let prev = s.uid();
                 s.users = users;
                 s.notes = notes;
-                s.signed = Default::default();
-                s.check_auto_sign(cx);
                 if prev != s.uid() {
+                    s.signed = Default::default();
                     s.home.pools.clear();
+                    s.characters = Default::default();
+                    s.daily.reset_selection();
                     if s.page == Page::Characters {
                         s.load_characters(false, cx)
                     }
-                    if let Some(uid) = s.uid() {
-                        if s.page == Page::Gacha {
-                            s.load_archive(Some(uid.clone()), cx)
-                        }
-                        s.job(
-                            "pity",
-                            cx,
-                            move |a| async move { a.gacha_log.get_statistics(uid).await },
-                            |s, stats, _| {
-                                if s.uid().as_deref() == Some(&stats.uid) {
-                                    s.home.pools = stats.pools
-                                }
-                            },
-                        );
+                    s.gacha.follow_uid(s.uid());
+                    if s.page == Page::Gacha && !s.busy.contains("refresh-gacha") {
+                        s.load_archive(s.uid(), cx)
                     }
                 }
-                if !s.offline
-                    && let Some(uid) = s.uid()
-                {
-                    s.job(
-                        "sign-status",
-                        cx,
-                        move |api| async move { api.home.get_sign_in_status(uid, false).await },
-                        |s, status, _| s.signed = status,
-                    );
-                }
-            },
-        );
+                s.refresh_summary(cx);
+                s.check_auto_sign(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn refresh_summary(&mut self, cx: &mut Context<Self>) {
+        self.status_epoch += 1;
+        let Some(uid) = self.uid() else { return };
+        let epoch = self.status_epoch;
+        let gacha = self.api.gacha_log.clone();
+        let requested = uid.clone();
+        let task = tokio::spawn(async move { gacha.get_statistics(requested).await });
+        cx.spawn(async move |weak, cx| {
+            if let Ok(Ok(stats)) = task.await {
+                let _ = weak.update(cx, |s, cx| {
+                    if s.uid().as_deref() != Some(&stats.uid) {
+                        return;
+                    }
+                    s.home.pools = stats.pools;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+        if self.offline {
+            return;
+        }
+        let api = self.api.home.clone();
+        let task = tokio::spawn(async move { api.get_sign_in_status(uid, false).await });
+        cx.spawn(async move |weak, cx| {
+            if let Ok(Ok(status)) = task.await {
+                let _ = weak.update(cx, |s, cx| {
+                    if s.status_epoch == epoch && s.uid().as_ref() == Some(&status.uid) {
+                        s.signed = status;
+                        cx.notify()
+                    }
+                });
+            }
+        })
+        .detach();
     }
     /// Service futures run on Tokio; only this completion closure touches the GPUI entity.
     fn job<T: Send + 'static, F: Future<Output = AppResult<T>> + Send + 'static>(
@@ -538,16 +582,42 @@ impl Shell {
         }
     }
     fn popup(&mut self, d: Dialog, w: &mut Window, cx: &mut Context<Self>) -> Div {
-        match d{
-            Dialog::Convert|Dialog::Risk|Dialog::Disclaimer|Dialog::Path|Dialog::Package=>self.launch_dialog(d,w,cx),
-            Dialog::Notify|Dialog::Webhook|Dialog::RemoveNote(_)=>self.daily_dialog(d,w,cx),
-            Dialog::Refresh|Dialog::Uigf=> self.gacha_dialog(d,w,cx),
-            Dialog::Announcement(index)=> self.article(index,w,cx),
-            Dialog::ClearCache=> self.confirm("清理缓存","清理图像、动态背景及元数据缓存？祈愿记录将保留。","清理缓存",cx,|s,cx|s.job("clear",cx,|a|async move{a.app.clear_cache().await},|s,data,cx|{
-                s.cache_bytes=data.total_bytes;s.toast("本地缓存已清理",cx);
-            })),
-            Dialog::External=> self.confirm("即将跳转外站","即将打开外部站点，该站点不由本工具开发者负责：更好的原神·狛荷屋\nhttps://www.bilibili.com/toy/Komaniya","确认打开",cx,|s,cx|s.browse("https://www.bilibili.com/toy/Komaniya",cx)),
-            Dialog::Account|Dialog::RemoveUser=>self.account_dialog(d,w,cx),
+        match d {
+            Dialog::Convert
+            | Dialog::Risk
+            | Dialog::Disclaimer
+            | Dialog::Path
+            | Dialog::Package => self.launch_dialog(d, w, cx),
+            Dialog::Notify | Dialog::Webhook | Dialog::RemoveNote(_) => self.daily_dialog(d, w, cx),
+            Dialog::Refresh | Dialog::Uigf => self.gacha_dialog(d, w, cx),
+            Dialog::Announcement(index) => self.article(index, w, cx),
+            Dialog::ClearCache => self.confirm(
+                "清理缓存",
+                "清理图像、动态背景及元数据缓存？祈愿记录将保留。",
+                "清理缓存",
+                cx,
+                |s, cx| {
+                    s.job(
+                        "clear",
+                        cx,
+                        |a| async move { a.app.clear_cache().await },
+                        |s, data, cx| {
+                            s.cache_bytes = data.total_bytes;
+                            s.toast("本地缓存已清理", cx);
+                        },
+                    );
+                },
+            ),
+            Dialog::External => {
+                const LINK: &str = "https://www.bilibili.com/toy/Komaniya";
+                let body = format!(
+                    "即将打开外部站点，该站点不由本工具开发者负责：更好的原神·狛荷屋\n{LINK}"
+                );
+                self.confirm("即将跳转外站", &body, "确认打开", cx, |s, cx| {
+                    s.browse(LINK, cx)
+                })
+            }
+            Dialog::Account | Dialog::RemoveUser => self.account_dialog(d, w, cx),
         }
     }
 }

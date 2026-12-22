@@ -205,6 +205,10 @@ impl Shell {
                 }
             },
             |s, data, cx| {
+                if s.uid().as_ref() != Some(&data.uid) {
+                    return;
+                }
+                s.status_epoch += 1;
                 s.signed = data;
                 s.toast("已更新签到状态", cx)
             },
@@ -287,9 +291,9 @@ impl Shell {
         self.paint
             .card()
             .bg(self.paint.glass)
-            .p(px(10.))
-            .gap(px(8.))
-            .rounded(px(17.))
+            .p(px(10. * self.paint.scale))
+            .gap(px(8. * self.paint.scale))
+            .rounded(px(17. * self.paint.scale))
             .shadow_sm()
     }
     fn quick_card(&self, i: usize, w: &mut Window, cx: &mut Context<Self>) -> Button {
@@ -298,6 +302,10 @@ impl Shell {
             c.cursor_pointer()
                 .relative()
                 .child(HoverTint(p.inset, 16.))
+                .when(
+                    i == 0 && self.busy.contains("notes") && !cx.reduce_motion(),
+                    |card| card.child(shimmer(w, self.page_since, false)),
+                )
                 .on_click(act(cx, move |s, _, cx| {
                     s.go(if i == 3 { Page::Gacha } else { Page::Daily }, cx)
                 }))
@@ -540,7 +548,7 @@ impl Shell {
             }
         }
     }
-    fn play_dock(&self, cx: &Context<Self>) -> Div {
+    fn play_dock(&self, w: &Window, cx: &Context<Self>) -> Div {
         let p = self.paint;
         let account = self.active();
         let busy = self.busy.contains("launch");
@@ -570,7 +578,8 @@ impl Shell {
                             .cursor_pointer()
                             .rounded(px(6.))
                             .p(px(5.))
-                            .hover(move |b| b.bg(p.inset))
+                            .relative()
+                            .child(HoverTint(p.inset, 6.))
                             .child(picture("home/UI_AvatarIcon_Side_Hutao.png", 28.).rounded_full())
                             .child(
                                 col(0.)
@@ -610,8 +619,12 @@ impl Shell {
                         linear_color_stop(rgb(0xe9b448), 1.),
                     ))
                     .text_color(rgb(0x251c0c))
-                    .hover(|b| b.bg(rgb(0xfad986)))
+                    .relative()
+                    .child(HoverTint(white().opacity(0.20), 6.))
                     .active(|b| b.opacity(0.86))
+                    .when(busy && !cx.reduce_motion(), |b| {
+                        b.child(shimmer(w, self.page_since, true))
+                    })
                     .child(strong(
                         if busy {
                             "正在启动游戏…"
@@ -633,23 +646,32 @@ impl Shell {
     }
     pub(super) fn home_page(&self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.paint;
-        let width = f32::from(w.viewport_size().width);
+        let width = p.width;
         let mut bottom = row(8.);
         if self.backgrounds.len() > 1 {
             let mut dots = row(6.).h(px(30.)).px(px(10.)).rounded_full().bg(p.glass);
             for i in 0..self.backgrounds.len() {
+                let active = animate(
+                    w,
+                    cx,
+                    ("bg-dot", i),
+                    if self.prefs.background == i { 1. } else { 0. },
+                    None,
+                    230,
+                );
                 dots = dots.child(
                     center()
                         .id(("wall", i))
-                        .size(px(15.))
+                        .h(px(15.))
+                        .w(px(15. + 8. * active))
                         .cursor_pointer()
-                        .child(div().size(px(8.)).rounded_full().bg(
-                            if i == self.prefs.background {
-                                rgb(0xf3d286).into()
-                            } else {
-                                p.muted
-                            },
-                        ))
+                        .child(
+                            div()
+                                .h(px(8.))
+                                .w(px(8. + 8. * active))
+                                .rounded_full()
+                                .bg(p.muted.blend(Hsla::from(rgb(0xf3d286)).opacity(active))),
+                        )
                         .on_click(act(cx, move |s, _, cx| s.wallpaper(i, cx))),
                 );
             }
@@ -734,7 +756,8 @@ impl Shell {
                         .cursor_pointer()
                         .rounded(px(5.))
                         .p(px(5.))
-                        .hover(move |b| b.bg(p.hover))
+                        .relative()
+                        .child(HoverTint(p.hover, 7.))
                         .child(text(article.title.clone(), 12.).flex_1().truncate())
                         .child(p.hint(date(article.start_time)))
                         .on_click(act(cx, move |s, _, _| s.open(Dialog::Announcement(i)))),
@@ -742,15 +765,15 @@ impl Shell {
             }
             left = left.child(
                 self.glass()
-                    .w(px((width * 0.285).clamp(259., 392.)))
+                    .w(px((width * 0.285).clamp(259. * p.scale, 392. * p.scale)))
                     .child(tabs)
                     .child(list),
             );
         }
-        let mut rail = col(8.)
+        let mut rail = col(8. * p.scale)
             .flex_none()
             .h_full()
-            .w(px((width * 0.225).clamp(224., 322.)));
+            .w(px((width * 0.225).clamp(224. * p.scale, 322. * p.scale)));
         let t = self.rail.progress.sample(w);
         let mut stack = col(8.).w_full().id("quick-stack").overflow_y_scroll();
         let mut height = 0.;
@@ -781,7 +804,7 @@ impl Shell {
                     )
                     .child(
                         stack
-                            .max_h(px((height as f32).min(available) * t))
+                            .max_h(px((height as f32 * p.scale).min(available) * t))
                             .opacity(t),
                     )
                     .child(
@@ -793,7 +816,8 @@ impl Shell {
                             .border_color(p.line)
                             .cursor_pointer()
                             .bg(p.glass)
-                            .hover(move |b| b.bg(p.pop))
+                            .relative()
+                            .child(HoverTint(p.hover, 9.))
                             .child(
                                 glyph("chevron-down", 13.)
                                     .text_color(p.sub)
@@ -811,10 +835,10 @@ impl Shell {
         }
         row(14.)
             .size_full()
-            .p(px(14.))
-            .pl(px(82. + 156. * self.inset.value()))
+            .p(px(14. * p.scale))
+            .pl(px((82. + 156. * self.inset.value()) * p.scale))
             .child(left.child(bottom))
-            .child(rail.child(space()).child(self.play_dock(cx)))
+            .child(rail.child(space()).child(self.play_dock(w, cx)))
     }
     pub(super) fn play(&mut self, cx: &mut Context<Self>) {
         if self.launch_busy() {
@@ -885,7 +909,7 @@ impl Shell {
         };
         let mut body = col(10.).child(self.paint.hint(format!("发布时间：{}", date(a.start_time))));
         if let Some(url) = &a.banner
-            && let Some(Some(image)) = w.use_asset::<media::Artwork>(&(url.clone(), 1200), cx)
+            && let Some(image) = media::artwork((url.clone(), 1200), w, cx)
         {
             body = body.child(
                 img(image)
@@ -915,5 +939,14 @@ impl Shell {
                 .on_click(act(cx, |s, _, _| s.close())),
             cx,
         )
+    }
+}
+
+#[cfg(feature = "visual-tests")]
+impl Home {
+    pub(super) fn load_fixture(&mut self, path: &std::path::Path) {
+        self.wall = media::decode(path, 1920, false);
+        self.ambient = media::decode(path, 220, true);
+        self.accent = self.wall.as_deref().and_then(media::accent);
     }
 }

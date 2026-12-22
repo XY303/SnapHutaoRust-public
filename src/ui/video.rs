@@ -197,7 +197,7 @@ fn read_pixels(
         buffer.Unlock()?;
     }
     // MFVideoFormat_RGB32 and the GPUI atlas both use BGRA byte order.
-    for pixel in image.chunks_exact_mut(4) {
+    for pixel in image.as_chunks_mut::<4>().0 {
         pixel[3] = 255
     }
     Ok(Arc::new(RenderImage::new(vec![image::Frame::new(image)])))

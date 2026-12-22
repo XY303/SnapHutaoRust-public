@@ -235,3 +235,60 @@ pub fn switched(old: &str, new: &str, n: f32, t: f32, color: Hsla) -> Div {
         .child(layer(old, 1. - t))
         .child(layer(new, t))
 }
+/// A keyed scalar for changes to a control's measured value. With reduced motion,
+/// jump directly to the target without scheduling a continuous frame loop.
+pub fn animate(
+    w: &mut Window,
+    cx: &mut App,
+    key: impl Into<ElementId>,
+    target: f32,
+    initial: Option<f32>,
+    ms: u64,
+) -> f32 {
+    let state = w.use_keyed_state(key, cx, |_, _| Tween::fixed(initial.unwrap_or(target)));
+    let ms = if cx.reduce_motion() { 0 } else { ms };
+    state.update(cx, |t, _| {
+        t.go(target, ms);
+        t.sample(w)
+    })
+}
+/// Text and selection move together when the tab changes.
+#[derive(IntoElement)]
+pub struct TabCaption {
+    pub text: String,
+    pub active: bool,
+    pub normal: Hsla,
+    pub selected: Hsla,
+}
+impl RenderOnce for TabCaption {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = animate(
+            w,
+            cx,
+            "selection-color",
+            if self.active { 1. } else { 0. },
+            None,
+            160,
+        );
+        super::text(self.text, 13.).text_color(self.normal.blend(self.selected.opacity(t)))
+    }
+}
+/// Light band moving over an in-progress panel. The caller only attaches it
+/// while the corresponding operation is in flight.
+pub fn shimmer(w: &Window, start: Instant, bright: bool) -> Div {
+    use gpui::{linear_color_stop, linear_gradient, transparent_black, white};
+    w.request_animation_frame();
+    let t = (start.elapsed().as_secs_f32() / 1.35).fract();
+    div().absolute().inset_0().overflow_hidden().child(
+        div()
+            .absolute()
+            .left(relative(-0.65 + 1.65 * t))
+            .w(relative(0.65))
+            .h_full()
+            .bg(linear_gradient(
+                105.,
+                linear_color_stop(transparent_black(), 0.),
+                linear_color_stop(white().opacity(if bright { 0.32 } else { 0.11 }), 1.),
+            )),
+    )
+}

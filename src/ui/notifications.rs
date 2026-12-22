@@ -226,6 +226,7 @@ impl Shell {
                     .h(px(42.))
                     .relative()
                     .cursor_pointer()
+                    .child(HoverTint(p.hover, 12.))
                     .child(glyph("bell", 18.).text_color(p.fg))
                     .child(
                         strong(count.to_string(), 10.)

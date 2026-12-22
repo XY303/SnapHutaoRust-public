@@ -18,6 +18,16 @@ impl Shell {
                 result.expect("native interactions");
                 return;
             }
+            if std::env::var_os("HUTAO_WIDE").is_some() {
+                let _ = cx.update(|w, _| w.resize(size(px(1500.), px(890.))));
+            }
+            if let Some(file) = std::env::var_os("HUTAO_TEST_WALLPAPER") {
+                let _ = weak.update(cx, |s, cx| {
+                    s.home.load_fixture(std::path::Path::new(&file));
+                    s.paint = Paint::sampled(s.paint.light, s.home.accent);
+                    cx.notify()
+                });
+            }
             let cases = [
                 ("home", Page::Home, None),
                 ("feedback", Page::Feedback, None),
@@ -47,19 +57,53 @@ impl Shell {
                 ("role-menu", Page::Home, Some(Dialog::Account)),
                 ("notifications", Page::Home, None),
                 ("folded", Page::Home, None),
+                ("light", Page::Home, None),
+                ("light-settings", Page::Settings, None),
+                ("home-options", Page::Home, None),
+                ("package-progress", Page::Launch, Some(Dialog::Package)),
+                ("conversion-progress", Page::Launch, Some(Dialog::Convert)),
+                ("account-verify", Page::Home, Some(Dialog::Account)),
+                ("gacha-empty", Page::Gacha, None),
             ];
             for (name, page, dialog) in cases {
                 if selected != "all" && !selected.split(',').any(|s| s == name) {
                     continue;
                 }
                 let _ = weak.update(cx, |s, cx| {
-                    if matches!(name, "showcase" | "daily-data" | "role-menu") {
+                    if name == "gacha-empty" {
+                        s.gacha = Default::default();
+                    } else if matches!(name, "showcase" | "daily-data" | "role-menu") {
                         sample_data(s)
                     } else {
                         s.load_page(page, cx)
                     }
                     s.next = None;
                     s.page = page;
+                    if matches!(
+                        name,
+                        "light"
+                            | "home-options"
+                            | "package-progress"
+                            | "conversion-progress"
+                            | "account-verify"
+                    ) {
+                        s.notices = Default::default();
+                    }
+                    if name == "home-options" {
+                        s.prefs.show = [true; 5];
+                        s.announcements = vec![Announcement {
+                            title: "示例活动公告".into(),
+                            start_time: 1766400000000,
+                            ..Default::default()
+                        }]
+                    }
+                    if name == "package-progress" {
+                        s.launch.preview_package()
+                    }
+                    if name == "conversion-progress" {
+                        s.launch.preview_conversion()
+                    }
+
                     s.ambient = Tween::fixed(if page == Page::Home { 0. } else { 1. });
                     s.inset = Tween::fixed(0.);
                     s.page_since = Instant::now();
@@ -90,13 +134,29 @@ impl Shell {
                         };
                         s.login.message = "离线预览，不请求登录二维码".into();
                     }
+                    if name == "account-verify" {
+                        s.login.preview_verify()
+                    }
                     cx.notify();
                 });
+                if matches!(name, "light" | "light-settings" | "home-options") {
+                    let _ = cx.update(|w, cx| {
+                        let _ = weak.update(cx, |s, cx| {
+                            let light = name != "home-options";
+                            s.paint = Paint::sampled(light, s.home.accent);
+                            apply_theme(light, w, cx);
+                        });
+                    });
+                }
                 let _ = cx.update(|w, cx| {
                     w.refresh();
                     w.draw(cx).clear(cx)
                 });
-                tokio::time::sleep(Duration::from_millis(820)).await;
+                tokio::time::sleep(Duration::from_millis(450)).await;
+                // Async local data may first enter the scene here. Paint it once before
+                // sampling the completed transitions, even in a hidden test window.
+                let _ = redraw(cx);
+                tokio::time::sleep(Duration::from_millis(460)).await;
                 let Ok(result) = cx.update(|w, cx| {
                     w.refresh();
                     w.draw(cx).clear(cx);

@@ -7,14 +7,14 @@ pub fn init(dir: &Path) {
         "hutao-{}.log",
         chrono::Local::now().format("%Y-%m-%d")
     ));
-    if let Ok(file) = File::options().append(true).create(true).open(file) {
-        if log::set_boxed_logger(Box::new(Output(Mutex::new(file)))).is_ok() {
-            log::set_max_level(if cfg!(debug_assertions) {
-                log::LevelFilter::Debug
-            } else {
-                log::LevelFilter::Info
-            });
-        }
+    if let Ok(file) = File::options().append(true).create(true).open(file)
+        && log::set_boxed_logger(Box::new(Output(Mutex::new(file)))).is_ok()
+    {
+        log::set_max_level(if cfg!(debug_assertions) {
+            log::LevelFilter::Debug
+        } else {
+            log::LevelFilter::Info
+        });
     }
 }
 impl log::Log for Output {

@@ -24,6 +24,17 @@ pub struct ArchiveView {
     drag: Option<(Pixels, Pixels)>,
 }
 impl ArchiveView {
+    pub(super) fn follow_uid(&mut self, uid: Option<String>) {
+        if self.uid != uid.as_deref().unwrap_or_default() {
+            let next = self.revision + 1;
+            *self = Self {
+                revision: next,
+                uid: uid.unwrap_or_default(),
+                tab: self.tab,
+                ..Default::default()
+            };
+        }
+    }
     fn bind_rows(&mut self, rows: Vec<GachaItem>) {
         let mut indexes: [Vec<usize>; 3] = Default::default();
         for (i, row) in rows.iter().enumerate() {
@@ -377,6 +388,14 @@ impl Shell {
         let p = self.paint;
         let g = &self.gacha;
         let busy = self.busy.contains("refresh-gacha");
+        let sync = animate(
+            w,
+            cx,
+            "gacha-sync",
+            if busy { 1. } else { 0. },
+            Some(0.),
+            180,
+        );
         let mut controls = row(8.);
         if !g.archives.is_empty() {
             let a = g
@@ -474,7 +493,9 @@ impl Shell {
             } else {
                 strip = strip.child(p.note("正在连接祈愿记录接口…"))
             }
-            page = page.child(sweep(p, w, self.page_since)).child(strip);
+            page = page
+                .child(sweep(p, w, self.page_since).opacity(sync))
+                .child(strip.opacity(sync));
         }
         page = page.child(p.segments(
             "gacha-tabs",
@@ -493,12 +514,11 @@ impl Shell {
                 "点击右上角「刷新祈愿」同步数据，或导入 UIGF 档案。",
             ));
         }
-        let width =
-            f32::from(w.viewport_size().width) - if self.prefs.pinned { 260. } else { 104. };
+        let width = p.width - (104. + 156. * self.inset.value()) * p.scale;
         let count = g.stats.pools.len() as f32;
-        let card_width =
-            ((width * 0.94 - 12. * (count - 1.)) / count).max((width * 0.24).clamp(280., 336.));
-        let mut cards = row(12.)
+        let card_width = ((width * 0.94 - 12. * p.scale * (count - 1.)) / count)
+            .max((width * 0.24).clamp(280., 336.));
+        let mut cards = row(12. * p.scale)
             .items_stretch()
             .w_full()
             .h(px(height))
@@ -535,12 +555,24 @@ impl Shell {
                 .progress
                 .as_ref()
                 .is_some_and(|v| v.gacha_type == pool.gacha_type);
+            let emphasis = animate(
+                w,
+                cx,
+                ("sync-pool", pool.gacha_type),
+                if current { 1. } else { 0. },
+                None,
+                180,
+            );
             let max = pool.max_pity.max(1) as f32;
             let mut card = p
                 .card()
                 .w_full()
                 .h_full()
-                .when(current, |c| c.border_color(p.outline))
+                .border_color(p.line.blend(p.outline.opacity(emphasis)))
+                .bg(p.surface.blend(p.tint.opacity(emphasis * 0.5)))
+                .when(current && !cx.reduce_motion(), |c| {
+                    c.relative().child(shimmer(w, self.page_since, false))
+                })
                 .child(
                     col(3.)
                         .child(strong(pool.name.clone(), 15.))
@@ -612,8 +644,7 @@ impl Shell {
                             11.,
                         ));
                     if let Some(url) = &item.icon
-                        && let Some(Some(image)) =
-                            w.use_asset::<media::Artwork>(&(url.clone(), 64), cx)
+                        && let Some(image) = media::artwork((url.clone(), 64), w, cx)
                     {
                         icon = center()
                             .size(px(25.))
@@ -692,7 +723,9 @@ impl Shell {
                     .map(|i| {
                         let r = &rows[indexes[i]];
                         line()
-                            .hover(move |b| b.bg(p.inset))
+                            .id(("history-item", i))
+                            .relative()
+                            .child(HoverTint(p.inset, 0.))
                             .child(p.note(r.time.clone()).w(relative(0.26)))
                             .child(row(0.).w(relative(0.21)).child(
                                 p.badge(format!("{}★ {}", r.rank, r.name), rarity(p, r.rank)),

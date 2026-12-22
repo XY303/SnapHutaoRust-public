@@ -115,8 +115,7 @@ fn portrait(url: &str, label: &str, n: f32, w: &mut Window, cx: &mut App) -> Div
         .overflow_hidden()
         .bg(rgba(0xffffff12));
     if !url.is_empty()
-        && let Some(Some(image)) =
-            w.use_asset::<media::Artwork>(&(url.to_string(), (2. * n) as u32), cx)
+        && let Some(image) = media::artwork((url.to_string(), (2. * n) as u32), w, cx)
     {
         base.child(picture(image, n))
     } else {
@@ -147,12 +146,7 @@ impl Shell {
                 api.account.set_active_game_account(uid.clone()).await?;
                 Ok(uid)
             },
-            |s, uid, cx| {
-                for a in s.users.iter_mut().flat_map(|u| u.game_accounts.iter_mut()) {
-                    a.is_active = a.uid == uid
-                }
-                s.load_characters(false, cx);
-                s.load_archive(Some(uid), cx);
+            |s, _, cx| {
                 s.reload_users(cx);
                 s.toast("已切换游戏角色", cx)
             },
@@ -352,8 +346,7 @@ impl Shell {
             );
         }
         let query = self.value("char-query", cx).trim().to_lowercase();
-        let width =
-            f32::from(w.viewport_size().width) - if self.prefs.pinned { 260. } else { 104. };
+        let width = p.width - (104. + 156. * self.inset.value()) * p.scale;
         let mut roster = p
             .card()
             .h_full()
@@ -430,7 +423,8 @@ impl Shell {
                     .border_1()
                     .border_color(p.line)
                     .rounded(px(7.))
-                    .hover(move |r| r.bg(p.hover))
+                    .relative()
+                    .child(HoverTint(p.hover, 7.))
                     .when(model.selected == id, |r| {
                         r.bg(p.tint).border_color(p.outline)
                     })
@@ -467,9 +461,13 @@ impl Shell {
                         .on_click(act(cx, |s, _, cx| s.detail(s.characters.selected, cx))),
                 )
         } else if let Some(detail) = &model.detail {
-            let t = model
-                .entered
-                .map_or(1., |v| (v.elapsed().as_secs_f32() / 0.28).min(1.));
+            let t = if cx.reduce_motion() {
+                1.
+            } else {
+                model
+                    .entered
+                    .map_or(1., |v| (v.elapsed().as_secs_f32() / 0.28).min(1.))
+            };
             if t < 1. {
                 w.request_animation_frame()
             }
@@ -480,10 +478,23 @@ impl Shell {
                     .top(px(6. * (1. - t))),
             )
         } else {
-            panel = panel.child(sweep(p, w, self.page_since))
+            let mut placeholders = col(12.);
+            for height in [55., 135., 170.] {
+                let mut band = div()
+                    .h(px(height))
+                    .bg(p.inset)
+                    .rounded(px(10.))
+                    .relative()
+                    .overflow_hidden();
+                if !cx.reduce_motion() {
+                    band = band.child(shimmer(w, self.page_since, false))
+                }
+                placeholders = placeholders.child(band);
+            }
+            panel = panel.child(placeholders)
         }
         page.child(
-            row(12.)
+            row(12. * p.scale)
                 .h(px(height))
                 .items_stretch()
                 .child(roster.child(list))
@@ -503,21 +514,28 @@ impl Shell {
         let art = if d.image.is_empty() {
             None
         } else {
-            w.use_asset::<media::Artwork>(&(d.image.clone(), 960), cx)
-                .flatten()
+            media::artwork((d.image.clone(), 960), w, cx)
         };
         let with_art = art.is_some() && width > 950.;
         let mut stage = div().relative().flex_none().min_h(px(274.)).w_full();
+        let art_t = animate(
+            w,
+            cx,
+            ("showcase-art", a.id),
+            if art.is_some() { 1. } else { 0. },
+            Some(0.),
+            280,
+        );
         if let Some(img_data) = art {
             stage = stage.child(
                 img(img_data)
                     .absolute()
                     .right_0()
                     .top_0()
-                    .w(relative(0.58))
+                    .w(relative(0.53 + 0.05 * art_t))
                     .h_full()
                     .object_fit(ObjectFit::Contain)
-                    .opacity(if with_art { 1. } else { 0.18 }),
+                    .opacity(art_t * if with_art { 1. } else { 0.18 }),
             )
         }
         let mut status = row(6.).child(p.note(format!(
@@ -567,8 +585,13 @@ impl Shell {
         } else {
             weapon = weapon.child(p.note("暂无武器数据"))
         }
-        let mut talents = row(4.).flex_1().bg(p.inset).rounded(px(7.)).p(px(6.));
-        for (i, v) in d.skills.iter().take(3).enumerate() {
+        let mut talents = row(4.)
+            .flex_wrap()
+            .flex_1()
+            .bg(p.inset)
+            .rounded(px(7.))
+            .p(px(6.));
+        for (i, v) in d.skills.iter().enumerate() {
             let title = if v.name.is_empty() {
                 format!("天赋 {}", i + 1)
             } else {
@@ -577,6 +600,7 @@ impl Shell {
             talents = talents.child(
                 col(1.)
                     .id(("skill", i))
+                    .min_w(px(46.))
                     .flex_1()
                     .items_center()
                     .child(portrait(&v.icon, &(i + 1).to_string(), 22., w, cx))
@@ -591,7 +615,9 @@ impl Shell {
         let mut info = col(8.)
             .w_full()
             .when(with_art, |c| {
-                c.w(relative(0.58)).min_w(px(364.)).max_w(px(588.))
+                c.w(relative(1. - 0.42 * art_t))
+                    .min_w(px(364.))
+                    .max_w(px(588.))
             })
             .child(hero)
             .child(row(8.).items_stretch().child(weapon).child(talents));

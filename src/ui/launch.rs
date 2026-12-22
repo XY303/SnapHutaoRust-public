@@ -649,33 +649,39 @@ impl Shell {
         col(14.)
             .child(header)
             .child(self.expander(
-                "resources",
-                "package",
-                "游戏资源与安装信息",
+                Section {
+                    id: "resources",
+                    icon: "package",
+                    title: "游戏资源与安装信息",
+                    expanded: true,
+                },
                 details,
                 resources,
-                true,
                 w,
                 cx,
             ))
             .child(self.expander(
-                "advanced",
-                "sliders",
-                "启动参数与高级选项",
+                Section {
+                    id: "advanced",
+                    icon: "sliders",
+                    title: "启动参数与高级选项",
+                    expanded: true,
+                },
                 "无边框窗口、全屏与帧率配置",
                 general,
-                true,
                 w,
                 cx,
             ))
             .child(
                 self.expander(
-                    "optimization",
-                    "sparkles",
-                    "注入优化",
+                    Section {
+                        id: "optimization",
+                        icon: "sparkles",
+                        title: "注入优化",
+                        expanded: true,
+                    },
                     warning,
                     advanced,
-                    true,
                     w,
                     cx,
                 )
@@ -689,23 +695,63 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Div {
         let p = self.paint;
-        match d{
-            Dialog::Path=>{
-                let initial=self.installation.as_ref().map(|g|g.path.clone()).unwrap_or_default();
-                let input=self.input("manual-exe","请选择 YuanShen.exe 或 GenshinImpact.exe",&initial,false,w,cx);
-                let buttons=row(8.).child(self.cancel(cx)).child(p.primary("save-path","保存").on_click(act(cx,|s,_,cx|{
-                    let path=s.value("manual-exe",cx);
-                    s.job("set-path",cx,move|a|async move{a.launch_game.set_game_path(path).await},|s,inst,cx|{s.installation=Some(inst);s.close();s.toast("游戏路径已保存",cx)})
-                })));
-                self.modal("设置游戏可执行文件路径",580.,input,buttons,cx)
+        const RISK: &str = "注入优化会向游戏进程注入第三方动态链接库（UnlockerIsland DLL）并修改运行时内存行为，可能违反游戏服务条款并导致账号封禁。\n是否确认了解上述封禁风险并继续？";
+        const DISCLAIMER: &str = "启用本功能即表示您完全理解并自愿承担因使用注入优化而产生的一切后果（包括但不限于账号封禁、数据异常或游戏崩溃）。\n本项目及开发者不对任何因使用该功能造成的损失承担任何责任。";
+        match d {
+            Dialog::Path => {
+                let initial = self
+                    .installation
+                    .as_ref()
+                    .map(|g| g.path.clone())
+                    .unwrap_or_default();
+                let input = self.input(
+                    "manual-exe",
+                    "请选择 YuanShen.exe 或 GenshinImpact.exe",
+                    &initial,
+                    false,
+                    w,
+                    cx,
+                );
+                let buttons =
+                    row(8.)
+                        .child(self.cancel(cx))
+                        .child(p.primary("save-path", "保存").on_click(act(cx, |s, _, cx| {
+                            let path = s.value("manual-exe", cx);
+                            s.job(
+                                "set-path",
+                                cx,
+                                move |a| async move { a.launch_game.set_game_path(path).await },
+                                |s, inst, cx| {
+                                    s.installation = Some(inst);
+                                    s.close();
+                                    s.toast("游戏路径已保存", cx)
+                                },
+                            )
+                        })));
+                self.modal("设置游戏可执行文件路径", 580., input, buttons, cx)
             }
-            Dialog::Risk=>self.confirm("风险警告（1/2）","注入优化会向游戏进程注入第三方动态链接库（UnlockerIsland DLL）并修改运行时内存行为，可能违反游戏服务条款并导致账号封禁。\n是否确认了解上述封禁风险并继续？","我已知晓风险，继续",cx,|s,_|s.open(Dialog::Disclaimer)),
-            Dialog::Disclaimer=>self.confirm("免责声明（2/2）","启用本功能即表示您完全理解并自愿承担因使用注入优化而产生的一切后果（包括但不限于账号封禁、数据异常或游戏崩溃）。\n本项目及开发者不对任何因使用该功能造成的损失承担任何责任。","同意免责声明并启用",cx,|s,cx|{s.options.is_island_enabled=true;s.save_options(cx)}),
-            Dialog::Package=>self.package_view(w,cx),
-            _=>self.conversion_view(cx)
+            Dialog::Risk => self.confirm(
+                "风险警告（1/2）",
+                RISK,
+                "我已知晓风险，继续",
+                cx,
+                |s, _| s.open(Dialog::Disclaimer),
+            ),
+            Dialog::Disclaimer => self.confirm(
+                "免责声明（2/2）",
+                DISCLAIMER,
+                "同意免责声明并启用",
+                cx,
+                |s, cx| {
+                    s.options.is_island_enabled = true;
+                    s.save_options(cx)
+                },
+            ),
+            Dialog::Package => self.package_view(w, cx),
+            _ => self.conversion_view(w, cx),
         }
     }
-    fn conversion_view(&self, cx: &Context<Self>) -> Div {
+    fn conversion_view(&self, w: &Window, cx: &Context<Self>) -> Div {
         let p = self.paint;
         let active = self.busy.contains("convert") || self.busy.contains("launch");
         let model = &self.launch.conversion;
@@ -786,6 +832,10 @@ impl Shell {
                             p.accent,
                         )))
                         .child(p.hint(detail));
+                } else if matches!(item.status, ItemStatus::Running) {
+                    entry = entry
+                        .child(div().w(px(96.)).child(sweep(p, w, self.page_since)))
+                        .child(p.hint("处理中…"));
                 }
                 panel = panel.child(entry.child(p.badge(state, p.accent_text)))
             }
@@ -1386,5 +1436,42 @@ mod tests {
         assert!(p.ready());
         p.plan.as_mut().unwrap().1.finished = true;
         assert!(!p.ready());
+    }
+}
+
+#[cfg(feature = "visual-tests")]
+impl Launch {
+    pub(super) fn preview_package(&mut self) {
+        self.package.stage = Stage::Running;
+        self.package.directory = r"D:\Games\Genshin Impact".into();
+        self.package.progress = Some(Progress {
+            phase: "download",
+            completed: 40 * 1024 * 1024,
+            total: 100 * 1024 * 1024,
+            file: "sample.bin".into(),
+        });
+        self.package.speed = 9600000.;
+    }
+    pub(super) fn preview_conversion(&mut self) {
+        self.package = Default::default();
+        self.conversion.apply(ConversionProgress {
+            phase: "metadata",
+            completed: 3,
+            total: 3,
+            items: vec![],
+        });
+        self.conversion.apply(ConversionProgress {
+            phase: "resources",
+            completed: 5,
+            total: 12,
+            items: vec![ConversionItem {
+                id: "sample".into(),
+                operation: "prepareFile",
+                path: Some("sample.bin".into()),
+                status: ItemStatus::Running,
+                progress: None,
+            }],
+        });
+        self.conversion.outcome = "正在准备差异资源".into();
     }
 }

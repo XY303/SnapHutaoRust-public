@@ -126,6 +126,7 @@ impl Shell {
                     .into_iter()
                     .find(|v| Some(&v.uid) == s.uid().as_ref())
                 {
+                    s.status_epoch += 1;
                     s.signed = status
                 }
                 s.toast(
@@ -504,7 +505,8 @@ impl Shell {
                     transparent_black()
                 })
                 .when(active, |b| b.bg(p.tint))
-                .hover(move |b| b.bg(p.hover))
+                .relative()
+                .child(HoverTint(p.hover, 7.))
                 .tooltip(move |w, cx| Tooltip::new(help).build(w, cx))
         };
         let mut regions = column();
@@ -842,7 +844,8 @@ impl Shell {
                         .bg(if role.is_active { p.tint } else { p.inset })
                         .rounded(px(7.))
                         .cursor_pointer()
-                        .hover(move |r| r.bg(p.hover))
+                        .relative()
+                        .child(HoverTint(p.hover, 7.))
                         .child(
                             col(2.)
                                 .flex_1()
@@ -886,6 +889,7 @@ impl Shell {
                     }
                 }),
             );
+        let open = self.dialog_fade.value();
         let mut menu = col(0.)
             .absolute()
             .w(px(340.))
@@ -920,6 +924,7 @@ impl Shell {
                 }))
                 .bottom(px(65.))
         }
+        menu = menu.w(px(340. * (0.975 + 0.025 * open))).opacity(open);
         menu
     }
 }
@@ -931,5 +936,19 @@ mod tests {
         assert!(!cookie_hint("account_id=;stoken=x").1);
         assert!(cookie_hint("ltuid_v2=123; ltoken_v2=a=b").1);
         assert!(!cookie_hint("no_account_id=123;stoken=x").1);
+    }
+}
+
+#[cfg(feature = "visual-tests")]
+impl Login {
+    pub(super) fn preview_verify(&mut self) {
+        self.add = true;
+        self.os = true;
+        self.tab = 0;
+        self.risk = Some(OverseaVerifyInfo {
+            email: "t***@example.com".into(),
+            risk_ticket: String::new(),
+            action_ticket: String::new(),
+        });
     }
 }

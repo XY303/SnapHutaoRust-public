@@ -2,6 +2,12 @@
 use super::*;
 
 pub type Button = Stateful<Div>;
+pub struct Section {
+    pub id: &'static str,
+    pub icon: &'static str,
+    pub title: &'static str,
+    pub expanded: bool,
+}
 pub fn row(gap: f32) -> Div {
     div().flex().items_center().gap(px(gap)).min_w_0()
 }
@@ -54,6 +60,8 @@ pub fn act<F: Fn(&mut Shell, &mut Window, &mut Context<Shell>) + 'static>(
 }
 #[derive(Copy, Clone)]
 pub struct Paint {
+    pub scale: f32,
+    pub width: f32,
     pub light: bool,
     pub bg: Hsla,
     pub surface: Hsla,
@@ -81,6 +89,8 @@ impl Paint {
         let a = |x, y| Hsla::from(rgba(if light { y } else { x }));
         Self {
             light,
+            scale: 1.,
+            width: 1150.,
             bg: c(0x11151f, 0xeef2f8),
             surface: a(0x141824dc, 0xfcfdffdf),
             glass: a(0x10141ed8, 0xf8faffdc),
@@ -103,14 +113,14 @@ impl Paint {
         }
     }
     pub fn note(self, s: impl Into<SharedString>) -> Div {
-        text(s, 12.).text_color(self.sub)
+        text(s, 12. * self.scale).text_color(self.sub)
     }
     pub fn hint(self, s: impl Into<SharedString>) -> Div {
-        text(s, 11.).text_color(self.muted)
+        text(s, 11. * self.scale).text_color(self.muted)
     }
     pub fn panel(self) -> Div {
         col(0.)
-            .rounded(px(19.))
+            .rounded(px(19. * self.scale))
             .bg(self.surface)
             .border_1()
             .border_color(self.line)
@@ -118,7 +128,9 @@ impl Paint {
             .flex_none()
     }
     pub fn card(self) -> Div {
-        self.panel().gap(px(10.)).p(px(12.))
+        self.panel()
+            .gap(px(10. * self.scale))
+            .p(px(12. * self.scale))
     }
     pub fn inset(self) -> Div {
         col(5.)
@@ -228,12 +240,12 @@ impl Paint {
         control: impl IntoElement,
     ) -> Div {
         let desc = desc.into();
-        row(12.)
+        row(12. * self.scale)
             .w_full()
-            .min_h(px(65.))
+            .min_h(px(65. * self.scale))
             .flex_none()
-            .px(px(16.))
-            .py(px(10.))
+            .px(px(16. * self.scale))
+            .py(px(10. * self.scale))
             .border_b_1()
             .border_color(self.line)
             .when(!icon.is_empty(), |r| {
@@ -250,7 +262,7 @@ impl Paint {
             .child(
                 col(3.)
                     .flex_1()
-                    .child(text(title, 14.))
+                    .child(text(title, 14. * self.scale))
                     .when(!desc.is_empty(), |c| c.child(self.note(desc))),
             )
             .child(control)
@@ -280,7 +292,7 @@ impl Paint {
             .child(
                 col(0.)
                     .flex_1()
-                    .child(strong(title, 20.).line_height(px(25.)))
+                    .child(strong(title, 20. * self.scale).line_height(px(25. * self.scale)))
                     .child(self.note(subtitle)),
             )
             .child(actions)
@@ -349,7 +361,12 @@ impl Paint {
                     .when(i == selected, |b| {
                         b.text_color(self.fg).font_weight(FontWeight::SEMIBOLD)
                     })
-                    .child(label.to_string())
+                    .child(TabCaption {
+                        text: label.to_string(),
+                        active: i == selected,
+                        normal: self.sub,
+                        selected: self.fg,
+                    })
                     .on_click(act(cx, move |s, _, cx| f(s, i, cx))),
             );
         }
@@ -369,6 +386,12 @@ pub struct Choices {
     fade: Tween,
 }
 impl Choices {
+    pub fn closing_finished(&self) -> bool {
+        !self.fade.target() && self.fade.done()
+    }
+    pub fn dismiss(&mut self) {
+        self.fade.go(0., 120)
+    }
     pub fn render(&self, w: &Window, cx: &Context<Shell>) -> Div {
         let t = self.fade.sample(w);
         let mut menu = col(2.)
@@ -399,14 +422,17 @@ impl Choices {
                     .when(i == self.selected, |b| {
                         b.bg(paint.tint).text_color(paint.accent_text)
                     })
-                    .hover(move |b| b.bg(paint.hover))
+                    .relative()
+                    .child(HoverTint(paint.hover, 6.))
                     .child(label.clone())
                     .child(space())
                     .when(i == self.selected, |r| {
                         r.child(glyph("check", 13.).text_color(paint.accent_text))
                     })
                     .on_click(act(cx, move |s, w, cx| {
-                        s.menu = None;
+                        if let Some(menu) = s.menu.as_mut() {
+                            menu.dismiss()
+                        }
                         f(s, i, w, cx)
                     })),
             );
@@ -420,7 +446,11 @@ impl Choices {
                     .absolute()
                     .inset_0()
                     .id("menu-shield")
-                    .on_click(act(cx, |s, _, _| s.menu = None)),
+                    .on_click(act(cx, |s, _, _| {
+                        if let Some(menu) = s.menu.as_mut() {
+                            menu.dismiss()
+                        }
+                    })),
             )
             .child(
                 anchored()
@@ -485,15 +515,18 @@ impl Shell {
     }
     pub fn expander(
         &self,
-        id: &'static str,
-        icon: &str,
-        title: &str,
+        section: Section,
         description: impl Into<SharedString>,
         body: Div,
-        default: bool,
         w: &Window,
         cx: &Context<Self>,
     ) -> Div {
+        let Section {
+            id,
+            icon,
+            title,
+            expanded: default,
+        } = section;
         let p = self.paint;
         let tween = self
             .sections
@@ -512,7 +545,8 @@ impl Shell {
             )
             .id(id)
             .cursor_pointer()
-            .hover(move |b| b.bg(p.inset))
+            .relative()
+            .child(HoverTint(p.inset, 10.))
             .on_click(act(cx, move |s, _, _| {
                 let tween = s.sections.entry(id).or_insert(tween);
                 tween.go(if tween.target() { 0. } else { 1. }, 260);
@@ -567,7 +601,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Div {
         let p = self.paint;
-        div().w(px(280.)).child(
+        div().w(px(280. * p.scale)).child(
             self.input(id, hint, "", false, w, cx)
                 .prefix(glyph("search", 14.).text_color(p.sub))
                 .cleanable(true),

@@ -42,6 +42,11 @@ fn recovery(ms: i64, secs: u64) -> String {
         target.format("%H:%M")
     )
 }
+impl Daily {
+    pub(super) fn reset_selection(&mut self) {
+        self.selected = 0;
+    }
+}
 impl Shell {
     pub(super) fn load_notify(&mut self, cx: &mut Context<Self>) {
         self.job(
@@ -358,7 +363,7 @@ impl Shell {
             .floor()
             .max(1.) as usize;
         for (r, chunk) in self.notes.chunks(cols).enumerate() {
-            let mut line = row(12.).items_stretch();
+            let mut line = row(12. * p.scale).items_stretch();
             for (i, note) in chunk.iter().enumerate() {
                 let index = r * cols + i;
                 line = line.child(

@@ -1,7 +1,46 @@
 use super::*;
 use image::Frame;
 use std::path::Path;
-pub struct Library(pub Arc<Services>, pub bool);
+type Key = (String, u32);
+#[derive(Default)]
+pub struct Frames {
+    current: HashSet<Key>,
+    visible: HashSet<Key>,
+}
+impl Frames {
+    fn rotate(&mut self) -> Vec<Key> {
+        let expired = self.visible.difference(&self.current).cloned().collect();
+        std::mem::swap(&mut self.current, &mut self.visible);
+        self.current.clear();
+        expired
+    }
+}
+pub struct Library(pub Arc<Services>, pub bool, pub Frames);
+/// GPUI caches completed assets until explicitly removed. Only keep artwork used
+/// by the current scene. The on-disk cache is independent of the GPU atlas.
+pub fn finish_frame(w: &mut Window, cx: &mut App) {
+    let expired = cx.global_mut::<Library>().2.rotate();
+    for key in expired {
+        if let Some(Some(old)) = cx.fetch_asset::<Artwork>(&key) {
+            let _ = w.drop_image(old);
+        }
+        cx.remove_asset::<Artwork>(&key);
+    }
+}
+pub fn artwork(key: Key, w: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
+    if key.0.is_empty() || cx.global::<Library>().1 {
+        return None;
+    }
+    cx.global_mut::<Library>().2.current.insert(key.clone());
+    w.use_asset::<Artwork>(&key, cx).flatten()
+}
+struct Cancel(tokio::task::AbortHandle);
+impl Drop for Cancel {
+    fn drop(&mut self) {
+        self.0.abort()
+    }
+}
+
 impl Global for Library {}
 
 /// The key includes the decode size. Full-size game art is never retained for a 24-pixel badge.
@@ -13,7 +52,7 @@ impl Asset for Artwork {
         (url, edge): Self::Source,
         cx: &mut App,
     ) -> impl Future<Output = Self::Output> + Send + 'static {
-        let Library(api, offline) = cx.global::<Library>();
+        let Library(api, offline, _) = cx.global::<Library>();
         let api = api.clone();
         let offline = *offline;
         let task = tokio::spawn(async move {
@@ -28,7 +67,11 @@ impl Asset for Artwork {
                 .ok()
                 .flatten()
         });
-        async move { task.await.ok().flatten() }
+        let guard = Cancel(task.abort_handle());
+        async move {
+            let _guard = guard;
+            task.await.ok().flatten()
+        }
     }
 }
 pub fn decode(path: &Path, edge: u32, blur: bool) -> Option<Arc<RenderImage>> {
@@ -51,7 +94,7 @@ pub fn decode(path: &Path, edge: u32, blur: bool) -> Option<Arc<RenderImage>> {
     Some(frame(source.into_rgba8()))
 }
 pub fn frame(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
-    for p in pixels.chunks_exact_mut(4) {
+    for p in pixels.as_chunks_mut::<4>().0 {
         p.swap(0, 2)
     }
     Arc::new(RenderImage::new(vec![Frame::new(pixels)]))
@@ -59,8 +102,7 @@ pub fn frame(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
 pub fn remote(url: &str, n: f32, w: &mut Window, cx: &mut App) -> Div {
     let mut item = center().size(px(n)).flex_none().overflow_hidden();
     if !url.is_empty()
-        && let Some(Some(frame)) =
-            w.use_asset::<Artwork>(&(url.to_owned(), (n * 2.).ceil() as u32), cx)
+        && let Some(frame) = artwork((url.to_owned(), (n * 2.).ceil() as u32), w, cx)
     {
         item = item.child(picture(frame, n));
     }
@@ -72,7 +114,7 @@ pub fn accent(image: &RenderImage) -> Option<Hsla> {
     let bytes = image.as_bytes(0)?;
     let mut bins = [(0f32, 0f32, 0f32); 24];
     let step = (bytes.len() / 4 / 1296).max(1);
-    for pixel in bytes.chunks_exact(4).step_by(step).take(1296) {
+    for pixel in bytes.as_chunks::<4>().0.iter().step_by(step).take(1296) {
         if pixel[3] < 200 {
             continue;
         }
@@ -138,6 +180,18 @@ impl Paint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[::core::prelude::v1::test]
+    fn switching_scenes_drops_previous_art_only() {
+        let mut frames = Frames::default();
+        let a = ("avatar".into(), 960);
+        let b = ("icon".into(), 50);
+        frames.current.extend([a.clone(), b.clone()]);
+        assert!(frames.rotate().is_empty());
+        frames.current.insert(b.clone());
+        assert_eq!(frames.rotate(), vec![a]);
+        assert_eq!(frames.rotate(), vec![b]);
+        assert!(frames.rotate().is_empty());
+    }
     #[::core::prelude::v1::test]
     fn sampled_colors_keep_legible_text() {
         for light in [false, true] {
