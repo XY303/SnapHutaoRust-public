@@ -4,7 +4,6 @@
 //! - C# 原版：`AnnouncementViewModel`
 
 mod background;
-pub mod commands;
 pub mod model;
 mod service;
 pub(crate) mod video;

@@ -3,7 +3,6 @@
 //! - 前端路由：`/wiki-avatar`
 //! - C# 原版：`WikiAvatarViewModel / WikiWeaponViewModel / WikiMonsterViewModel`
 
-pub mod commands;
 pub mod model;
 mod service;
 

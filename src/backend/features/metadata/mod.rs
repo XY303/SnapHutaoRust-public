@@ -2,7 +2,6 @@
 //!
 //! - C# 原版：`MetadataService`
 
-pub mod commands;
 pub mod model;
 mod service;
 

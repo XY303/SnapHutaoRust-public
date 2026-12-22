@@ -1,11 +1,10 @@
-//! 本地磁盘 + 内存图像缓存：首次下载后落盘，后续直接读取本地缓存，不做远端校验，仅在用户清理缓存时清除。
+//! 本地磁盘图像缓存：首次下载后落盘，后续直接读取本地缓存，不做远端校验，仅在用户清理缓存时清除。
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
-use base64::Engine;
 use md5::{Digest, Md5};
 use reqwest::header::CONTENT_TYPE;
 use tokio::sync::Mutex;
@@ -23,12 +22,10 @@ const KNOWN_EXTS: &[(&str, &str)] = &[
     ("svg", "image/svg+xml"),
 ];
 
-const MAX_MEMORY_ENTRIES: usize = 256;
 
 pub struct ImageCache {
     images_dir: PathBuf,
     http: Arc<HttpClient>,
-    mem_cache: RwLock<HashMap<String, String>>,
     fetch_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
@@ -39,7 +36,6 @@ impl ImageCache {
         Ok(Self {
             images_dir,
             http,
-            mem_cache: RwLock::new(HashMap::new()),
             fetch_locks: Mutex::new(HashMap::new()),
         })
     }
@@ -48,8 +44,8 @@ impl ImageCache {
         &self.images_dir
     }
 
-    /// 获取图像的 Data URL；优先命中内存与磁盘缓存，未命中时下载并落盘。
-    pub async fn get_data_url(&self, raw_url: &str) -> AppResult<String> {
+    /// GPUI can load a cached path directly, avoiding duplicate base64 strings.
+    pub async fn get_path(&self, raw_url: &str) -> AppResult<PathBuf> {
         let url = raw_url.trim();
         let parsed =
             url::Url::parse(url).map_err(|_| AppError::invalid_argument("无效的图像 URL"))?;
@@ -57,20 +53,14 @@ impl ImageCache {
             return Err(AppError::invalid_argument("仅支持 http/https 图像缓存"));
         }
 
-        if let Ok(guard) = self.mem_cache.read() {
-            if let Some(hit) = guard.get(url) {
-                return Ok(hit.clone());
-            }
-        }
-
         let key = url_hash(url);
-        if let Some(data_url) = self.read_disk_cache(&key)? {
-            self.insert_mem_cache(url, &data_url);
-            return Ok(data_url);
+        if let Some(path) = self.read_disk_cache(&key) {
+            return Ok(path);
         }
 
         let lock = {
             let mut locks = self.fetch_locks.lock().await;
+            locks.retain(|_, lock| Arc::strong_count(lock)>1);
             locks
                 .entry(key.clone())
                 .or_insert_with(|| Arc::new(Mutex::new(())))
@@ -79,9 +69,8 @@ impl ImageCache {
         let _guard = lock.lock().await;
 
         // 二次检查，避免并发重复下载
-        if let Some(data_url) = self.read_disk_cache(&key)? {
-            self.insert_mem_cache(url, &data_url);
-            return Ok(data_url);
+        if let Some(path) = self.read_disk_cache(&key) {
+            return Ok(path);
         }
 
         let resp = self.http.client().get(url).send().await?;
@@ -96,19 +85,21 @@ impl ImageCache {
             .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
             .filter(|s| s.starts_with("image/"));
 
-        let bytes = resp.bytes().await?;
-        let (ext, mime) = resolve_ext_and_mime(header_mime.as_deref(), parsed.path());
-
+        let (ext, _) = resolve_ext_and_mime(header_mime.as_deref(), parsed.path());
+        let mut resp = resp;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = resp.chunk().await? {
+            if bytes.len()+chunk.len() > 32 * 1024 * 1024 {
+                return Err(AppError::invalid_argument("图片超过 32 MiB"));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
         fs::create_dir_all(&self.images_dir)?;
         let file_path = self.images_dir.join(format!("{key}.{ext}"));
-        let tmp_path = self.images_dir.join(format!("{key}.{ext}.tmp"));
-        fs::write(&tmp_path, &bytes)?;
-        let _ = fs::rename(&tmp_path, &file_path);
-
-        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-        let data_url = format!("data:{mime};base64,{encoded}");
-        self.insert_mem_cache(url, &data_url);
-        Ok(data_url)
+        let mut tmp = tempfile::NamedTempFile::new_in(&self.images_dir)?;
+        std::io::Write::write_all(&mut tmp, &bytes)?;
+        tmp.persist(&file_path).map_err(|e|e.error)?;
+        Ok(file_path)
     }
 
     /// 统计磁盘图像缓存总字节数。
@@ -118,9 +109,6 @@ impl ImageCache {
 
     /// 清空内存与磁盘图像缓存。
     pub fn clear(&self) -> AppResult<()> {
-        if let Ok(mut guard) = self.mem_cache.write() {
-            guard.clear();
-        }
         if self.images_dir.exists() {
             fs::remove_dir_all(&self.images_dir)?;
         }
@@ -128,28 +116,9 @@ impl ImageCache {
         Ok(())
     }
 
-    fn read_disk_cache(&self, key: &str) -> AppResult<Option<String>> {
-        for &(ext, mime) in KNOWN_EXTS {
-            let path = self.images_dir.join(format!("{key}.{ext}"));
-            if path.is_file() {
-                if let Ok(bytes) = fs::read(&path) {
-                    if !bytes.is_empty() {
-                        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
-                        return Ok(Some(format!("data:{mime};base64,{encoded}")));
-                    }
-                }
-            }
-        }
-        Ok(None)
-    }
-
-    fn insert_mem_cache(&self, url: &str, data_url: &str) {
-        if let Ok(mut guard) = self.mem_cache.write() {
-            if guard.len() >= MAX_MEMORY_ENTRIES {
-                guard.clear();
-            }
-            guard.insert(url.to_owned(), data_url.to_owned());
-        }
+    fn read_disk_cache(&self, key: &str) -> Option<PathBuf> {
+        KNOWN_EXTS.iter().map(|(ext,_)|self.images_dir.join(format!("{key}.{ext}")))
+            .find(|p| p.metadata().is_ok_and(|m|m.is_file() && m.len()>0))
     }
 }
 

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use tauri::AppHandle;
+use crate::backend::core::events::EventBus;
 
 use super::AppResult;
 use super::config::ConfigStore;
@@ -16,7 +16,7 @@ use super::paths::AppPaths;
 use super::tasks::TaskManager;
 
 pub struct CoreContext {
-    app: AppHandle,
+    app: EventBus,
     paths: AppPaths,
     config: ConfigStore,
     database: Database,
@@ -26,8 +26,7 @@ pub struct CoreContext {
 }
 
 impl CoreContext {
-    pub fn new(app: AppHandle) -> AppResult<Self> {
-        let paths = AppPaths::resolve(&app)?;
+    pub fn new(paths: AppPaths, app: EventBus) -> AppResult<Self> {
         let config = ConfigStore::load(paths.config_file.clone())?;
         let http = Arc::new(HttpClient::new(&config.get().network)?);
         let tasks = TaskManager::new(app.clone());
@@ -47,7 +46,7 @@ impl CoreContext {
         })
     }
 
-    pub fn app(&self) -> &AppHandle {
+    pub fn app(&self) -> &EventBus {
         &self.app
     }
 

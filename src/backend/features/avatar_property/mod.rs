@@ -3,7 +3,6 @@
 //! - 前端路由：`/avatar-property`
 //! - C# 原版：`AvatarPropertyViewModel`
 
-pub mod commands;
 pub mod model;
 mod service;
 

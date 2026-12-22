@@ -2,8 +2,9 @@
 //!
 //! - C# 原版：`UserViewModel`
 
-pub mod commands;
+mod browser;
 pub mod model;
+
 mod service;
 
 pub use service::{AccountService, build_cookie_for_bbs};

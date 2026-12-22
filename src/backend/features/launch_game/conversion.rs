@@ -26,7 +26,7 @@ use super::conversion_progress::{ConversionItem, ConversionProgress, ItemStatus:
 use super::model::{GameChannel, GameInstallation};
 
 #[path = "package.rs"]
-pub(super) mod package;
+pub mod package;
 
 const SDK_FILES: [&str; 3] = [
     "PCGameSDK.dll",

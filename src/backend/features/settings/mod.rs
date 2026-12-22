@@ -3,7 +3,6 @@
 //! - 前端路由：`/settings`
 //! - C# 原版：`SettingViewModel`
 
-pub mod commands;
 mod service;
 
 pub use service::SettingsService;

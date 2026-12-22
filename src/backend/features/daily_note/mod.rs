@@ -3,7 +3,6 @@
 //! - 前端路由：`/daily-note`
 //! - C# 原版：`DailyNoteViewModel`
 
-pub mod commands;
 pub mod model;
 mod fingerprint;
 mod service;

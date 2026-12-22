@@ -3,7 +3,6 @@
 //! - 前端路由：`/feedback`
 //! - C# 原版：`FeedbackViewModel`
 
-pub mod commands;
 pub mod model;
 mod service;
 

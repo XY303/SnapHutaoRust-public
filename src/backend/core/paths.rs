@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use tauri::{AppHandle, Manager};
+use super::AppError;
 
 use super::AppResult;
 
@@ -24,11 +24,17 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    pub fn resolve(app: &AppHandle) -> AppResult<Self> {
-        let resolver = app.path();
-        let data_dir = resolver.app_data_dir()?;
-        let cache_dir = resolver.app_cache_dir()?;
-        let log_dir = resolver.app_log_dir()?;
+    /// Tests and UI previews can provide a separate root without changing Windows profile variables.
+    pub fn resolve(root: Option<PathBuf>) -> AppResult<Self> {
+        let (data_dir, cache_dir) = if let Some(root) = root {
+            (root.join("data"), root.join("cache"))
+        } else {
+            let dir = |key| std::env::var_os(key)
+                .map(|p| PathBuf::from(p).join("com.snaphutao.rust"))
+                .ok_or_else(|| AppError::internal(format!("未找到 {key} 目录")));
+            (dir("APPDATA")?, dir("LOCALAPPDATA")?)
+        };
+        let log_dir = cache_dir.join("logs");
 
         let paths = Self {
             metadata_dir: data_dir.join("metadata"),

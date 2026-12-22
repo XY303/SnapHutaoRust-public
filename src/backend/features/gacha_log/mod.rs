@@ -3,7 +3,6 @@
 //! - 前端路由：`/gacha-log`
 //! - C# 原版：`GachaLogViewModel`
 
-pub mod commands;
 pub mod model;
 mod service;
 

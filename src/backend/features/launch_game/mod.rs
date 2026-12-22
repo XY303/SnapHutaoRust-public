@@ -4,11 +4,11 @@
 //! - C# 原版：`LaunchGameViewModel`
 
 mod auth_ticket;
-pub mod commands;
 mod conversion;
 mod conversion_fs;
 mod conversion_metadata;
-mod conversion_progress;
+pub mod conversion_progress;
+pub use conversion::package;
 mod everything;
 mod game_download;
 pub mod island;

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::backend::core::events::EventBus;
 
 use crate::backend::core::events::{self, names};
 use crate::backend::core::{AppError, AppResult, CoreContext};
@@ -43,7 +43,7 @@ pub struct IslandStatusEvent {
 
 /// 启动参数上下文，传递给独立 Island 线程。
 pub struct IslandStartParams {
-    pub app: AppHandle,
+    pub app: EventBus,
     pub exe_path: PathBuf,
     pub work_dir: PathBuf,
     pub args: Vec<String>,
@@ -312,7 +312,7 @@ pub async fn sync_island_dll(ctx: &CoreContext, version: &str) -> AppResult<Path
 }
 
 fn report_error_to_main(
-    app: &AppHandle,
+    app: &EventBus,
     last_error: &RwLock<Option<String>>,
     message: &str,
     pid: Option<u32>,

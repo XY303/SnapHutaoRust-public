@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use tauri::AppHandle;
+use crate::backend::core::events::EventBus;
 
 use super::AppResult;
 use super::events::{self, names};
@@ -47,7 +47,7 @@ pub struct TaskSnapshot {
 }
 
 struct Inner {
-    app: AppHandle,
+    app: EventBus,
     next_id: AtomicU64,
     tasks: Mutex<Vec<TaskSnapshot>>,
 }
@@ -70,7 +70,7 @@ pub struct TaskManager {
 }
 
 impl TaskManager {
-    pub fn new(app: AppHandle) -> Self {
+    pub fn new(app: EventBus) -> Self {
         Self {
             inner: Arc::new(Inner {
                 app,
@@ -103,7 +103,7 @@ impl TaskManager {
 
         let inner = self.inner.clone();
         let future = job(TaskReporter { id, inner: inner.clone() });
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             let result = future.await;
             inner.modify(id, |task| match result {
                 Ok(()) => {

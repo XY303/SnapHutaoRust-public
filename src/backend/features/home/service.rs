@@ -63,8 +63,8 @@ impl HomeService {
         }
     }
 
-    /// 代理拉取官方背景图并返回 Data URL，供前端无 CORS 限制地采样全局主题色。
-    pub async fn fetch_background_data_url(&self, image_url: String) -> AppResult<String> {
+    /// 拉取官方背景图并返回本地路径。
+    pub async fn background_path(&self, image_url: String) -> AppResult<std::path::PathBuf> {
         let trimmed = image_url.trim();
         let parsed = url::Url::parse(trimmed)
             .map_err(|_| AppError::invalid_argument("无效的背景图 URL"))?;
@@ -79,7 +79,7 @@ impl HomeService {
             return Err(AppError::invalid_argument("仅允许采样官方米哈游域名背景图"));
         }
 
-        self.ctx.image_cache().get_data_url(trimmed).await
+        self.ctx.image_cache().get_path(trimmed).await
     }
 
     /// 获取国服米哈游启动器中《原神》的背景列表。

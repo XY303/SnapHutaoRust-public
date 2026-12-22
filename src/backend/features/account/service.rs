@@ -1,4 +1,4 @@
-//! 账号业务逻辑：Cookie/SToken 导入、扫码登录、短信验证码登录、国际服密码登录、WebView 验证与角色管理。
+//! 账号业务逻辑：Cookie/SToken 导入、扫码登录、短信验证码登录、国际服密码登录、浏览器验证与角色管理。
 
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -11,7 +11,7 @@ use reqwest::header::{COOKIE, HeaderMap, HeaderValue, REFERER, USER_AGENT};
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::json;
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use super::browser::Callback;
 
 use crate::backend::core::hoyolab::{
     CN_PASSPORT_PUBLIC_KEY, CN_VERSION, CookieMap, HOYOPLAY_APP_ID_CN, HOYOPLAY_APP_ID_OVERSEA,
@@ -437,7 +437,7 @@ impl AccountService {
     }
 
     /// 打开国际服第三方 OAuth 登录窗口（对齐 C# OverseaThirdPartyLoginWebView2ContentProvider）。
-    pub async fn open_third_party_webview(&self, kind: OverseaThirdPartyKind) -> AppResult<()> {
+    pub async fn open_third_party_login(&self, kind: OverseaThirdPartyKind) -> AppResult<()> {
         let (route, type_code, client_id, extra) = match kind {
             OverseaThirdPartyKind::Google => (
                 "google",
@@ -476,57 +476,14 @@ impl AccountService {
             &msg_id[20..32]
         );
 
-        let url_str = format!(
-            "https://account.hoyoverse.com/single-page/third-party-oauth.html?client_id={client_id}&route={route}&callback_method=deeplink&message_id={msg_uuid}&lang={lang}&scheme=about%3Ablank{extra}"
+        let callback = Callback::bind().await?;
+        let scheme: String = url::form_urlencoded::byte_serialize(callback.url.as_bytes()).collect();
+        let url = format!(
+            "https://account.hoyoverse.com/single-page/third-party-oauth.html?client_id={client_id}&route={route}&callback_method=deeplink&message_id={msg_uuid}&lang={lang}&scheme={scheme}{extra}"
         );
-        let parsed = url::Url::parse(&url_str)
-            .map_err(|e| AppError::internal(format!("第三方登录 URL 构造失败：{e}")))?;
-
-        let label = format!("oversea-oauth-{}", unix_now());
-        let app_handle = self.ctx.app().clone();
-        let win_label = label.clone();
-        let title = format!("HoYoLAB 第三方登录 ({:?})", kind);
-
-        WebviewWindowBuilder::new(self.ctx.app(), label, WebviewUrl::External(parsed))
-            .title(title)
-            .inner_size(520.0, 680.0)
-            .center()
-            .visible(true)
-            .focused(true)
-            .on_navigation(move |nav_url| {
-                let s = nav_url.as_str();
-                if s.to_ascii_lowercase().starts_with("about:blank") && s.len() > 12 {
-                    let rest = &s[11..];
-                    let rest = rest.trim_start_matches(&['?', '#'][..]);
-                    let token_raw = rest
-                        .split('&')
-                        .find_map(|kv| kv.strip_prefix("token="))
-                        .unwrap_or_else(|| {
-                            if s.len() > 18 {
-                                s[18..].split('&').next().unwrap_or("")
-                            } else {
-                                ""
-                            }
-                        });
-                    let token = percent_decode_preserve_plus(token_raw);
-                    if !token.is_empty() {
-                        let _ = app_handle.emit(
-                            "account:third_party_token",
-                            json!({
-                                "thirdpartyType": type_code,
-                                "token": token
-                            }),
-                        );
-                    }
-                    if let Some(win) = app_handle.get_webview_window(&win_label) {
-                        let _ = win.close();
-                    }
-                    return false;
-                }
-                true
-            })
-            .build()?;
-
+        let token = callback.wait(&url, super::browser::OAUTH).await?;
+        crate::backend::core::events::emit(self.ctx.app(), "account:third_party_token",
+            json!({ "thirdpartyType": type_code, "token": token }));
         Ok(())
     }
 
@@ -735,21 +692,8 @@ impl AccountService {
         Ok(serde_json::to_string(&json!({ "risk_ticket": risk_ticket }))?)
     }
 
-    /// 打开 Tauri WebView 窗口用于人机验证或第三方登录页面。
-    pub async fn open_login_webview(&self, url: String, title: Option<String>) -> AppResult<()> {
-        let parsed = url::Url::parse(&url)
-            .map_err(|e| AppError::invalid_argument(format!("WebView URL 无效：{e}")))?;
-        let label = format!("auth-webview-{}", unix_now());
-        WebviewWindowBuilder::new(self.ctx.app(), label, WebviewUrl::External(parsed))
-            .title(title.unwrap_or_else(|| "米哈游安全验证 / 登录".to_owned()))
-            .inner_size(480.0, 680.0)
-            .center()
-            .build()?;
-        Ok(())
-    }
-
-    /// 打开 Geetest V3/V4 人机验证弹窗（对齐 C# GeetestWebView2ContentProvider）。
-    pub async fn open_geetest_webview(&self, raw_aigis: String, is_oversea: bool) -> AppResult<()> {
+    /// 交由默认浏览器完成人机验证。
+    pub async fn verify_geetest(&self, raw_aigis: String, is_oversea: bool) -> AppResult<()> {
         let session: AigisSession = serde_json::from_str(&raw_aigis)
             .map_err(|e| AppError::invalid_argument(format!("Aigis 数据解析失败：{e}")))?;
         if session.session_id.trim().is_empty() {
@@ -772,7 +716,7 @@ impl AccountService {
         }
         let is_v4 = !captcha_id.is_empty();
         log::info!(
-            "open_geetest_webview: is_v4={}, is_oversea={}, session_id_len={}, has_gt={}, has_challenge={}, has_captcha_id={}",
+            "verify_geetest: is_v4={}, is_oversea={}, session_id_len={}, has_gt={}, has_challenge={}, has_captcha_id={}",
             is_v4,
             is_oversea,
             session.session_id.len(),
@@ -793,12 +737,9 @@ impl AccountService {
             is_oversea,
         )?;
 
-        let app_handle = self.ctx.app().clone();
-        let session_id = session.session_id;
-        self.open_geetest_page(html, move |response| {
-            let aigis = format!("{};{}", session_id, BASE64.encode(response.as_bytes()));
-            let _ = app_handle.emit("account:geetest_verified", json!({ "aigis": aigis }));
-        }).await?;
+        let response = Callback::geetest(html).await?;
+        let aigis = format!("{};{}", session.session_id, BASE64.encode(response.as_bytes()));
+        crate::backend::core::events::emit(self.ctx.app(), "account:geetest_verified", json!({ "aigis": aigis }));
         Ok(())
     }
 
@@ -811,127 +752,7 @@ impl AccountService {
             return Err(AppError::invalid_argument("战绩验证缺少极验参数"));
         }
         let html = build_geetest_html(false, gt, challenge, "", "", false)?;
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let window = self.open_geetest_page(html, move |response| {
-            let _ = tx.send(response);
-        }).await?;
-        let (closed, window_closed) = tokio::sync::oneshot::channel();
-        let closed = std::sync::Mutex::new(Some(closed));
-        window.on_window_event(move |event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                if let Some(sender) = closed.lock().ok().and_then(|mut sender| sender.take()) {
-                    let _ = sender.send(());
-                }
-            }
-        });
-        let response = tokio::select! {
-            biased;
-            result = rx => result.ok(),
-            _ = window_closed => None,
-            _ = tokio::time::sleep(std::time::Duration::from_secs(180)) => None,
-        };
-        let _ = window.close();
-        Ok(response)
-    }
-
-    async fn open_geetest_page(
-        &self,
-        html: String,
-        on_success: impl FnOnce(String) + Send + 'static,
-    ) -> AppResult<tauri::WebviewWindow> {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use tokio::net::TcpListener;
-
-        let listener = TcpListener::bind("127.0.0.1:0").await?;
-        let port = listener.local_addr()?.port();
-        let local_url = url::Url::parse(&format!("http://127.0.0.1:{port}/"))
-            .map_err(|e| AppError::internal(format!("Geetest 本地 URL 构造失败：{e}")))?;
-
-        let label = format!("geetest-{}", crate::backend::core::hoyolab::random_device_uuid());
-        let app_handle = self.ctx.app().clone();
-        let win_label = label.clone();
-        let mut on_success = Some(on_success);
-
-        let window = WebviewWindowBuilder::new(self.ctx.app(), label, WebviewUrl::External(local_url))
-            .title("米哈游安全验证 (Geetest)")
-            .inner_size(420.0, 520.0)
-            .center()
-            .visible(true)
-            .focused(true)
-            .build()?;
-
-        let listener_task = tauri::async_runtime::spawn(async move {
-            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
-            loop {
-                let accept_res = tokio::time::timeout_at(deadline, listener.accept()).await;
-                let Ok(Ok((mut stream, _))) = accept_res else {
-                    break;
-                };
-                let mut buf = Vec::new();
-                let mut tmp = [0u8; 4096];
-                let mut content_length: Option<usize> = None;
-                let mut header_end: Option<usize> = None;
-                loop {
-                    let Ok(Ok(n)) = tokio::time::timeout_at(deadline, stream.read(&mut tmp)).await else {
-                        break;
-                    };
-                    if n == 0 || buf.len() + n > 32 * 1024 {
-                        break;
-                    }
-                    buf.extend_from_slice(&tmp[..n]);
-                    if header_end.is_none() {
-                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                            header_end = Some(pos + 4);
-                            let hdr = String::from_utf8_lossy(&buf[..pos]);
-                            for line in hdr.lines() {
-                                if let Some((k, v)) = line.split_once(':') {
-                                    if k.trim().eq_ignore_ascii_case("content-length") {
-                                        content_length = v.trim().parse::<usize>().ok();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if let Some(hend) = header_end {
-                        let expected = content_length.unwrap_or(0);
-                        if buf.len() >= hend + expected {
-                            break;
-                        }
-                    }
-                }
-                let req = String::from_utf8_lossy(&buf);
-                if req.starts_with("POST /submit") {
-                    if let Some((_, body)) = req.split_once("\r\n\r\n") {
-                        let trimmed = body.trim();
-                        if !trimmed.is_empty() {
-                            if let Some(callback) = on_success.take() {
-                                callback(trimmed.to_owned());
-                            }
-                        }
-                    }
-                    let resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
-                    let _ = stream.write_all(resp.as_bytes()).await;
-                    if let Some(win) = app_handle.get_webview_window(&win_label) {
-                        let _ = win.close();
-                    }
-                    break;
-                } else {
-                    let resp = format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                        html.len(),
-                        html
-                    );
-                    let _ = stream.write_all(resp.as_bytes()).await;
-                }
-            }
-        });
-
-        window.on_window_event(move |event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                listener_task.abort();
-            }
-        });
-        Ok(window)
+        Ok(Some(Callback::geetest(html).await?))
     }
 
     /// 移除账号及其关联的游戏角色。
@@ -1701,7 +1522,9 @@ fn build_geetest_html(
         captcha.onSuccess(() => {{
           const result = captcha.getValidate();
           if (result) {{
-            fetch("/submit", {{ method: "POST", body: JSON.stringify(result) }});
+            fetch("submit", {{ method: "POST", body: JSON.stringify(result) }})
+              .then(r => {{ if (!r.ok) throw Error(); status.hidden=false; status.textContent="已验证，可以关闭此页并返回胡桃。"; }})
+              .catch(showError);
           }}
         }});
         captcha.appendTo("#geetest-div");

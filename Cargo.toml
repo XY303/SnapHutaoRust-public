@@ -2,24 +2,35 @@
 name = "snap-hutao-rust"
 version = "0.0.1-Alpha"
 edition = "2024"
-description = "Snap Hutao (胡桃工具箱) rewritten with Rust + Tauri"
+description = "Snap Hutao (胡桃工具箱) rewritten with Rust + GPUI"
 
 [lib]
 name = "snap_hutao_lib"
 path = "src/lib.rs"
 
-[build-dependencies]
-tauri-build = "2"
-
 [features]
-default = ["custom-protocol"]
-custom-protocol = ["tauri/custom-protocol"]
+visual-tests = ["gpui_platform/test-support"]
+
+[profile.dev]
+debug = 0
+
+[build-dependencies]
+winresource = "0.1"
 
 [dependencies]
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+gpui-component = "=1.1.0"
+gpui-kit-assets = "1.1.0"
+rust-embed = { version = "8", features = ["debug-embed"] }
+anyhow = "1"
+open = "5"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+async-channel = "2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+rfd = "0.17"
 download-api = { path = "../download-api" }
 # 运行时
-tauri = { version = "2", features = ["protocol-asset"] }
-tauri-plugin-log = "2.10.2"
 log = "0.4.35"
 
 # 序列化与错误
@@ -46,12 +57,9 @@ zstd = "0.13"
 zip = "2"
 prost = "0.13"
 url = "2"
-tokio = { version = "1", features = ["macros", "time", "net", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util"] }
 futures-util = "0.3"
 tempfile = "3"
-ratatui = "0.29"
-crossterm = "0.28"
-
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_Storage_FileSystem"] }
 winreg = "0.55"

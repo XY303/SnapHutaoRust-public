@@ -52,10 +52,6 @@ pub enum AppError {
     #[error("数据库操作失败：{0}")]
     Database(#[from] rusqlite::Error),
 
-    /// Tauri 运行时错误。
-    #[error("运行时错误：{0}")]
-    Tauri(#[from] tauri::Error),
-
     /// 其他内部错误。
     #[error("{0}")]
     Internal(String),
@@ -74,7 +70,6 @@ impl AppError {
             Self::Io(_) => "IO_ERROR",
             Self::Json(_) => "JSON_ERROR",
             Self::Database(_) => "DATABASE_ERROR",
-            Self::Tauri(_) => "RUNTIME_ERROR",
             Self::Internal(_) => "INTERNAL_ERROR",
         }
     }

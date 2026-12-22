@@ -1,10 +1,11 @@
 //! 后端 → 前端事件。
 //!
-//! 事件名集中定义在 [`names`]，前端对应常量在 `front/src/api/events.js`，
-//! 两边修改时需同步。
-
+//! 业务线程通过非阻塞通道通知 GPUI 主线程，不持有窗口引用。
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use serde_json::Value;
+
+pub type Event = (&'static str, Value);
+pub type EventBus = async_channel::Sender<Event>;
 
 /// 事件名常量。
 pub mod names {
@@ -20,9 +21,9 @@ pub mod names {
     pub const ISLAND_STATUS_CHANGED: &str = "game://island-status";
 }
 
-/// 广播事件给所有窗口。发送失败只记录日志，不打断业务流程。
-pub fn emit<P: Serialize + Clone>(app: &AppHandle, event: &str, payload: P) {
-    if let Err(err) = app.emit(event, payload) {
-        log::warn!("发送事件 {event} 失败：{err}");
+pub fn emit<P: Serialize>(bus: &EventBus, event: &'static str, payload: P) {
+    match serde_json::to_value(payload) {
+        Ok(value) => { let _ = bus.try_send((event, value)); }
+        Err(err) => log::warn!("发送事件 {event} 失败：{err}"),
     }
 }

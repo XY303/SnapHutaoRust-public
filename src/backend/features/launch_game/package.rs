@@ -15,31 +15,31 @@ pub enum Kind {
     Update,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 pub struct Request {
-    kind: Kind,
-    directory: PathBuf,
-    channel: GameChannel,
-    languages: Vec<String>,
+    pub kind: Kind,
+    pub directory: PathBuf,
+    pub channel: GameChannel,
+    pub languages: Vec<String>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
-    version: String,
-    download_bytes: u64,
-    install_bytes: u64,
-    available_bytes: u64,
-    required_bytes: u64,
-    finished: bool,
+    pub version: String,
+    pub download_bytes: u64,
+    pub install_bytes: u64,
+    pub available_bytes: u64,
+    pub required_bytes: u64,
+    pub finished: bool,
 }
 
 #[derive(Serialize)]
 pub struct Progress {
-    phase: &'static str,
-    completed: u64,
-    total: u64,
-    file: String,
+    pub phase: &'static str,
+    pub completed: u64,
+    pub total: u64,
+    pub file: String,
 }
 
 const AUDIO: [(&str, &str); 4] = [

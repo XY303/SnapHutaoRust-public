@@ -547,7 +547,10 @@ impl GachaLogService {
                 fs::create_dir_all(parent)?;
             }
         }
-        fs::write(&path, serde_json::to_string_pretty(&doc)?)?;
+        // Never overwrite a database or an existing export, including through a link.
+        let mut output = std::fs::OpenOptions::new().create_new(true).write(true).open(&path)?;
+        serde_json::to_writer_pretty(&mut output, &doc)?;
+        output.sync_all()?;
         Ok(())
     }
 

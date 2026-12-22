@@ -33,6 +33,8 @@ pub struct LaunchGameService {
 }
 
 impl LaunchGameService {
+    pub fn cancel_package(&self) { self.cancel_package.notify_waiters(); }
+
     pub fn new(ctx: Arc<CoreContext>) -> Self {
         Self {
             ctx,

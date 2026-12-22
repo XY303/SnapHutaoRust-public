@@ -2,7 +2,6 @@
 //!
 //! - C# 原版：`App / MainViewModel`
 
-pub mod commands;
 pub mod model;
 mod service;
 

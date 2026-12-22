@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use tauri::Manager;
 
 use crate::backend::core::tasks::TaskReporter;
 use crate::backend::core::{AppResult, CoreContext, store};
@@ -23,11 +22,12 @@ struct LocalManifest {
 
 pub struct MetadataService {
     ctx: Arc<CoreContext>,
+    gacha: Arc<GachaLogService>,
 }
 
 impl MetadataService {
-    pub fn new(ctx: Arc<CoreContext>) -> Self {
-        Self { ctx }
+    pub fn new(ctx: Arc<CoreContext>, gacha: Arc<GachaLogService>) -> Self {
+        Self { ctx, gacha }
     }
 
     /// 获取本地元数据状态。
@@ -42,11 +42,11 @@ impl MetadataService {
 
     /// 在后台同步元数据，返回后台任务 ID。
     pub async fn sync(&self) -> AppResult<u64> {
-        let ctx = self.ctx.clone();
+        let gacha = self.gacha.clone();
         let task_id = self
             .ctx
             .tasks()
-            .spawn("静态元数据同步", move |reporter| sync_metadata(ctx, reporter));
+            .spawn("静态元数据同步", move |reporter| sync_metadata(gacha, reporter));
         Ok(task_id)
     }
 }
@@ -55,9 +55,8 @@ fn manifest_path(ctx: &CoreContext) -> PathBuf {
     ctx.paths().metadata_dir.join("manifest.json")
 }
 
-async fn sync_metadata(ctx: Arc<CoreContext>, reporter: TaskReporter) -> AppResult<()> {
+async fn sync_metadata(gacha: Arc<GachaLogService>, reporter: TaskReporter) -> AppResult<()> {
     reporter.progress(0.1, Some("正在检查本地资源索引"));
-    if let Some(gacha) = ctx.app().try_state::<GachaLogService>() {
         let updated = gacha.update_icon_metadata_if_needed().await?;
         reporter.progress(
             1.0,
@@ -67,8 +66,5 @@ async fn sync_metadata(ctx: Arc<CoreContext>, reporter: TaskReporter) -> AppResu
                 "本地资源索引未变化"
             }),
         );
-    } else {
-        reporter.progress(1.0, Some("跳过：祈愿服务未就绪"));
-    }
     Ok(())
 }
