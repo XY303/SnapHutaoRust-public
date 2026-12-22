@@ -8,6 +8,8 @@ fn main() {
         {
             res.set_toolkit_path(&bin.to_string_lossy());
         }
-        res.set_icon("icons/icon.ico").compile().expect("Windows icon");
+        res.set_icon("icons/icon.ico")
+            .compile()
+            .expect("Windows icon");
     }
 }

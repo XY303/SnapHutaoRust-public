@@ -1,7 +1,17 @@
 //! Single-use loopback callback shared by the external browser login flows.
-use axum::{Router, extract::DefaultBodyLimit, http::{HeaderMap, StatusCode}, response::Html, routing::{get, post}};
 use crate::backend::core::{AppError, AppResult, hoyolab::random_alnum};
-use tokio::{net::TcpListener, sync::mpsc, time::{Duration, timeout}};
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    http::{HeaderMap, StatusCode},
+    response::Html,
+    routing::{get, post},
+};
+use tokio::{
+    net::TcpListener,
+    sync::mpsc,
+    time::{Duration, timeout},
+};
 
 pub(super) struct Callback {
     pub url: String,
@@ -15,7 +25,12 @@ impl Callback {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let origin = format!("http://{}", listener.local_addr()?);
         let path = format!("/{}/", random_alnum(40));
-        Ok(Self { url: format!("{origin}{path}"), listener, origin, path })
+        Ok(Self {
+            url: format!("{origin}{path}"),
+            listener,
+            origin,
+            path,
+        })
     }
 
     pub async fn geetest(html: String) -> AppResult<String> {
@@ -29,22 +44,48 @@ impl Callback {
         let (tx, mut rx) = mpsc::channel(1);
         let origin = self.origin;
         let app = Router::new()
-            .route(&self.path, get(move || async move {
-                ([("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
-                  ("X-Frame-Options", "DENY")], Html(html))
-            }))
-            .route(&format!("{}submit", self.path), post(move |headers: HeaderMap, body: String| async move {
-                if headers.get("origin").and_then(|v| v.to_str().ok()) != Some(&origin) || body.trim().is_empty() {
-                    return StatusCode::FORBIDDEN;
-                }
-                if tx.try_send(body).is_ok() { StatusCode::OK } else { StatusCode::CONFLICT }
-            })).layer(DefaultBodyLimit::max(32 * 1024));
+            .route(
+                &self.path,
+                get(move || async move {
+                    (
+                        [
+                            ("Cache-Control", "no-store"),
+                            ("Referrer-Policy", "no-referrer"),
+                            ("X-Frame-Options", "DENY"),
+                        ],
+                        Html(html),
+                    )
+                }),
+            )
+            .route(
+                &format!("{}submit", self.path),
+                post(move |headers: HeaderMap, body: String| async move {
+                    if headers.get("origin").and_then(|v| v.to_str().ok()) != Some(&origin)
+                        || body.trim().is_empty()
+                    {
+                        return StatusCode::FORBIDDEN;
+                    }
+                    if tx.try_send(body).is_ok() {
+                        StatusCode::OK
+                    } else {
+                        StatusCode::CONFLICT
+                    }
+                }),
+            )
+            .layer(DefaultBodyLimit::max(32 * 1024));
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         tokio::spawn(async move {
-            let _ = axum::serve(self.listener, app).with_graceful_shutdown(async { let _ = stopped.await; }).await;
+            let _ = axum::serve(self.listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = stopped.await;
+                })
+                .await;
         });
         open::that(url)?;
-        let response = timeout(Duration::from_secs(180), rx.recv()).await.ok().flatten();
+        let response = timeout(Duration::from_secs(180), rx.recv())
+            .await
+            .ok()
+            .flatten();
         drop(stop);
         response.ok_or_else(|| AppError::internal("浏览器验证超时，请重试"))
     }

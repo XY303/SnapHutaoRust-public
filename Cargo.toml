@@ -61,7 +61,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net",
 futures-util = "0.3"
 tempfile = "3"
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_UI_Shell", "Win32_System_Com", "Win32_Storage_FileSystem"] }
+windows = { version = "0.62.2", features = ["Win32_UI_Shell", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_Storage_FileSystem"] }
 winreg = "0.55"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",

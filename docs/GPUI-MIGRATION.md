@@ -1,37 +1,46 @@
-# Vue 到 GPUI 迁移交接
+# GPUI 迁移验收
 
-以 codex/gpui-migration 分支当前工作区的 Vue 实现为准。起点 3ff4b31 有未提交和未跟踪的用户文件，单独检出提交无法复现全部功能。保留这些文件，尤其是首页背景、视频、图标和角色数据变更。相邻目录 ../download-api 是本地 Cargo 依赖。
+分支 `codex/gpui-migration`。以 `38e91e6` 的 Vue 实现和本地数据契约为基准，保留现有 Rust 业务服务。窗口基准为 1150 × 682 逻辑像素，系统缩放 125% 时渲染为 1438 × 853 像素。
 
-## 复查基线
+## 当前状态
 
-在仓库根目录运行以下命令。准备阶段 22 项前端测试通过，生产构建和 Rust 类型检查通过。尚未测量内存或验证运行时交互。
+- 已完成 GPUI 入口、可拖动标题栏、浮动和固定导航栏、明暗主题、资源嵌入、弹层及消息通知。运行时直接调用 Services。主程序不再依赖 Tauri、WebView2、Node 或本地开发服务器。
+- 十个页面均有原生实现。原版标记为开发中的图鉴沿用原有示例数据，反馈页改用实际网络探测。祈愿表格只绘制可见行。
+- 账号菜单、地区和登录方式选择、扫码、短信、国际服密码、邮箱二次验证、第三方及 Cookie 输入已迁移。浏览器验证采用回环地址和单次回调。尚未用真实账号测试第三方授权方是否接受该回调。
+- Windows Media Foundation 解码器在本地 VP9 WebM 样本上连续解码通过。首页离开或窗口隐藏后停止解码，失败时保留静态背景。
+- 通过原生场景渲染器生成了页面和弹层测试图，使用隔离档案、模拟角色与便笺。仍需确认加载和错误状态、跨页交互、动画覆盖及运行时内存。
 
-    npm.cmd --prefix front test
-    npm.cmd --prefix front run build
-    cargo check --locked
+## 复查命令
 
-## 实施顺序
+从仓库根目录执行。Windows SDK 安装在非标准位置时，脚本自动从 PATH 查找 fxc.exe。需要本机安装 Windows SDK 和 MSVC，兄弟目录保留 download-api。
 
-- [ ] 记录 Vue 页面截图与交互，参照 front/src/App.vue、styles/tokens.css、router/index.js 和 components。记录相同尺寸、DPI、主题及数据下 Release 进程树的专用工作集、专用字节和 GPU 内存，覆盖启动、遍历页面、回到首页、托盘及恢复。
-- [ ] 独立验证 GPUI 窗口、标题栏、中文输入、缩放、图片、视频背景及托盘恢复。保留 Vue 入口供对照。
-- [ ] 优先验证 account/service.rs 和 app/service.rs 的 WebviewWindowBuilder 用途。逐项确认登录、验证码、回调与取消路径能脱离内嵌浏览器，再移除相应依赖。
-- [ ] 从 src/backend/core 的 context、paths、events、tasks、error 抽离宿主接口。核对 features/mod.rs 注册表与 front/src/api/modules，准备时搜索到 73 处命令标注。保留数据库路径、事件顺序、任务取消和错误语义。
-- [ ] 逐页对照迁移，覆盖加载、空数据、失败、重试和切换后状态。将 front/src 下的辅助函数测试用例迁移到 Rust。
-- [ ] 验证十条路由及弹窗，复测资源占用，确认没有创建 WebView2 进程后清理旧入口和构建依赖。
+```powershell
+./tools/native.ps1 test --lib --locked
+./tools/native.ps1 test --test archives --locked
+./tools/native.ps1 build --release --locked
+```
 
-## 路由验收
+下面的可视化检查需要独立的测试目录。不要把生产用户目录传给测试。脚本构建的 visual-tests 功能仅用于离线渲染，正常构建不会启用。
 
-- [ ] / 首页
-- [ ] /feedback 反馈
-- [ ] /launch-game 游戏启动、下载和转换
-- [ ] /gacha-log 祈愿记录
-- [ ] /daily-note 实时便笺
-- [ ] /avatar-property 角色属性
-- [ ] /wiki-avatar 角色图鉴
-- [ ] /wiki-weapon 武器图鉴
-- [ ] /wiki-monster 怪物图鉴
-- [ ] /settings 设置
+```powershell
+$env:HUTAO_PROFILE_DIR = Join-Path $PWD "target/qa/test-profile"
+$env:HUTAO_OFFLINE = "1"
+$env:HUTAO_VISUAL_TESTS = "all"
+./tools/native.ps1 run --features visual-tests --locked
+```
 
-## 持续运行
+单独在新的 PowerShell 会话运行以上示例，关闭该会话后环境变量不会影响正常启动。截图位于测试档案的 cache/snapshots。也可传逗号分隔的场景名，见 src/ui/visual.rs。
 
-用户开启无限模式后，开始时及工作期间每 10 分钟读取 Codex 的 300 分钟窗口。用满后保存进度，按 resetsAt 休眠，醒来复查再继续。允许少量 credits 覆盖检查间隔，不主动兑换重置。每次暂停前更新本文件中的进度和下一步。
+## 验证记录
+
+- 第一轮原生单元测试 63 项通过，4 项需外部环境，其中视频解码已单独验证。其余三项需要游戏 CDN，不作为离线测试的一部分。
+- 祈愿测试使用临时数据库。UIGF v3 导入、v4 导出、重复导入、已有文件拒绝覆盖均已验证。独立备份的 3 个档案、2,877 条记录经往返逐条比对通过。备份不在仓库。
+- 尚未执行真实游戏下载、游戏启动、渠道切换、登录、短信、签到或 Webhook 推送。请勿以此测试替代线上授权验收。
+
+## 后续检查
+
+1. 核对 Release 构建、动态背景、最小化和长时间内存曲线。
+2. 对照原始过渡效果，完善移动、淡入和低动画偏好。验证弹层、滚动、菜单、窗口按钮及缩放。
+3. 检查配置及账号生命周期、临时文件清理和写入边界，更新 README 及后端文档，清理不再使用的旧入口。
+4. 最终重新运行测试和构建并记录验收结果。
+
