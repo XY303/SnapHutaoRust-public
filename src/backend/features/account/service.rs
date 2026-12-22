@@ -436,7 +436,7 @@ impl AccountService {
         })
     }
 
-    /// 打开国际服第三方 OAuth 登录窗口（对齐 C# OverseaThirdPartyLoginWebView2ContentProvider）。
+    /// 在系统浏览器中打开国际服第三方 OAuth 授权页。
     pub async fn open_third_party_login(&self, kind: OverseaThirdPartyKind) -> AppResult<(String,String)> {
         let (route, type_code, client_id, extra) = match kind {
             OverseaThirdPartyKind::Google => (

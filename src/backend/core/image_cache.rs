@@ -22,7 +22,6 @@ const KNOWN_EXTS: &[(&str, &str)] = &[
     ("svg", "image/svg+xml"),
 ];
 
-
 pub struct ImageCache {
     images_dir: PathBuf,
     http: Arc<HttpClient>,
@@ -60,7 +59,7 @@ impl ImageCache {
 
         let lock = {
             let mut locks = self.fetch_locks.lock().await;
-            locks.retain(|_, lock| Arc::strong_count(lock)>1);
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
             locks
                 .entry(key.clone())
                 .or_insert_with(|| Arc::new(Mutex::new(())))
@@ -82,14 +81,20 @@ impl ImageCache {
             .headers()
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_lowercase())
+            .map(|s| {
+                s.split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase()
+            })
             .filter(|s| s.starts_with("image/"));
 
         let (ext, _) = resolve_ext_and_mime(header_mime.as_deref(), parsed.path());
         let mut resp = resp;
         let mut bytes = Vec::new();
         while let Some(chunk) = resp.chunk().await? {
-            if bytes.len()+chunk.len() > 32 * 1024 * 1024 {
+            if bytes.len() + chunk.len() > 32 * 1024 * 1024 {
                 return Err(AppError::invalid_argument("图片超过 32 MiB"));
             }
             bytes.extend_from_slice(&chunk);
@@ -98,7 +103,7 @@ impl ImageCache {
         let file_path = self.images_dir.join(format!("{key}.{ext}"));
         let mut tmp = tempfile::NamedTempFile::new_in(&self.images_dir)?;
         std::io::Write::write_all(&mut tmp, &bytes)?;
-        tmp.persist(&file_path).map_err(|e|e.error)?;
+        tmp.persist(&file_path).map_err(|e| e.error)?;
         Ok(file_path)
     }
 
@@ -117,8 +122,10 @@ impl ImageCache {
     }
 
     fn read_disk_cache(&self, key: &str) -> Option<PathBuf> {
-        KNOWN_EXTS.iter().map(|(ext,_)|self.images_dir.join(format!("{key}.{ext}")))
-            .find(|p| p.metadata().is_ok_and(|m|m.is_file() && m.len()>0))
+        KNOWN_EXTS
+            .iter()
+            .map(|(ext, _)| self.images_dir.join(format!("{key}.{ext}")))
+            .find(|p| p.metadata().is_ok_and(|m| m.is_file() && m.len() > 0))
     }
 }
 

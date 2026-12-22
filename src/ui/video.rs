@@ -131,6 +131,7 @@ fn open_reader(path: &Path) -> anyhow::Result<(IMFSourceReader, u32, u32, i32)> 
         MFCreateAttributes(&mut attrs, 2)?;
         let attrs = attrs.context("无法创建视频属性")?;
         attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
+        attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
         let reader = MFCreateSourceReaderFromURL(&source, &attrs)?;
         reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
         reader.SetStreamSelection(STREAM, true)?;

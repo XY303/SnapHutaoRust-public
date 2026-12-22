@@ -29,9 +29,11 @@ impl AppPaths {
         let (data_dir, cache_dir) = if let Some(root) = root {
             (root.join("data"), root.join("cache"))
         } else {
-            let dir = |key| std::env::var_os(key)
-                .map(|p| PathBuf::from(p).join("com.snaphutao.rust"))
-                .ok_or_else(|| AppError::internal(format!("未找到 {key} 目录")));
+            let dir = |key| {
+                std::env::var_os(key)
+                    .map(|p| PathBuf::from(p).join("com.snaphutao.rust"))
+                    .ok_or_else(|| AppError::internal(format!("未找到 {key} 目录")))
+            };
             (dir("APPDATA")?, dir("LOCALAPPDATA")?)
         };
         let log_dir = cache_dir.join("logs");
@@ -49,7 +51,12 @@ impl AppPaths {
     }
 
     fn ensure_dirs(&self) -> AppResult<()> {
-        for dir in [&self.data_dir, &self.cache_dir, &self.log_dir, &self.metadata_dir] {
+        for dir in [
+            &self.data_dir,
+            &self.cache_dir,
+            &self.log_dir,
+            &self.metadata_dir,
+        ] {
             std::fs::create_dir_all(dir)?;
         }
         Ok(())

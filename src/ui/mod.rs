@@ -57,8 +57,6 @@ pub fn run(services: Arc<Services>, rx: async_channel::Receiver<Event>, offline:
         });
 }
 
-mod widgets;
-use gpui_component::Colorize;
 mod account;
 mod characters;
 mod daily;
@@ -67,6 +65,7 @@ mod home;
 mod launch;
 mod media;
 mod motion;
+mod notifications;
 mod settings;
 mod shell;
 mod state;
@@ -74,6 +73,7 @@ mod state;
 mod video;
 #[cfg(feature = "visual-tests")]
 mod visual;
+mod widgets;
 mod wiki;
 use crate::backend::{
     core::{
@@ -137,9 +137,9 @@ struct Shell {
     rail: Reveal,
     theme_swap: Tween,
     pin_swap: Tween,
-    toast: Option<String>,
-    toast_fade: Tween,
-    toast_id: u64,
+    inset: Tween,
+    ambient: Tween,
+    notices: notifications::Notices,
     busy: HashSet<&'static str>,
     inputs: HashMap<&'static str, Entity<InputState>>,
     sections: HashMap<&'static str, Tween>,
@@ -173,6 +173,8 @@ impl Shell {
             rail: Reveal::new(!prefs.collapse),
             theme_swap: Tween::fixed(1.),
             pin_swap: Tween::fixed(1.),
+            inset: Tween::fixed(if prefs.pinned { 1. } else { 0. }),
+            ambient: Tween::fixed(0.),
             menu: None,
             cache_bytes: 0,
             wiki: wiki::Wiki::default(),
@@ -197,9 +199,7 @@ impl Shell {
             options: Default::default(),
             announcements: vec![],
             backgrounds: vec![],
-            toast: None,
-            toast_fade: Tween::fixed(0.),
-            toast_id: 0,
+            notices: Default::default(),
             busy: Default::default(),
             inputs: Default::default(),
             sections: Default::default(),
@@ -208,6 +208,14 @@ impl Shell {
         };
         window.focus(&s.focus, cx);
         s.apply_material(window);
+        #[cfg(windows)]
+        cx.observe_window_activation(window, |s, w, cx| {
+            if !w.is_window_active() {
+                s.video.stop()
+            }
+            cx.notify();
+        })
+        .detach();
         #[cfg(windows)]
         cx.observe_window_visibility(window, |s, v, _, cx| {
             if !v.is_visible() {
@@ -330,7 +338,7 @@ impl Shell {
                     "sign-status" | "announcements" | "background" | "detect"
                 ) =>
             {
-                s.toast(e.to_string(), cx)
+                s.error(e, cx)
             }
             Err(e) => log::debug!("{key}: {e}"),
         });
@@ -371,19 +379,6 @@ impl Shell {
         })
         .detach();
     }
-    fn toast(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.toast = Some(text.into());
-        self.toast_id += 1;
-        let id = self.toast_id;
-        self.toast_fade = Tween::fixed(0.);
-        self.toast_fade.go(1., 220);
-        Self::after(cx, 3500, move |s, _| {
-            if id == s.toast_id {
-                s.toast_fade.go(0., 180)
-            }
-        });
-        cx.notify();
-    }
     fn save(&self) {
         if let Err(err) = store::save_json(
             &self.api.ctx.paths().data_dir.join("gpui.json"),
@@ -401,7 +396,7 @@ impl Shell {
             config.game.announcement_region = c.game.announcement_region.clone();
         }) {
             Ok(config) => self.config = config,
-            Err(e) => self.toast(e.to_string(), cx),
+            Err(e) => self.error(e, cx),
         }
     }
     fn input(
@@ -453,15 +448,24 @@ impl Shell {
         }
         self.menu = None;
         self.dialog_fade.go(0., 150);
+        if self.nav.temporary && !self.prefs.pinned {
+            self.nav.temporary = false;
+            self.nav.progress.go(0., 250);
+            self.nav.collapsed_at = Some(Instant::now());
+        }
     }
     fn go(&mut self, page: Page, cx: &mut Context<Self>) {
         self.close();
         if self.page == page {
             self.next = None;
+            self.ambient
+                .go(if page == Page::Home { 0. } else { 1. }, 220);
             self.page_fade.go(1., 180);
             return;
         }
         self.next = Some(page);
+        self.ambient
+            .go(if page == Page::Home { 0. } else { 1. }, 400);
         self.page_fade.go(0., 150);
         self.load_page(page, cx);
     }

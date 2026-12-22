@@ -3,7 +3,6 @@
 use std::fs;
 use std::sync::Arc;
 
-
 use crate::backend::core::image_cache::dir_size_bytes;
 use crate::backend::core::tasks::TaskSnapshot;
 use crate::backend::core::{AppError, AppResult, CoreContext};
@@ -57,7 +56,11 @@ impl AppService {
     /// 统计图像与元数据缓存占用大小。
     pub async fn get_cache_stats(&self) -> AppResult<CacheStats> {
         let image_bytes = self.ctx.image_cache().total_size_bytes();
-        let videos = &self.ctx.paths().cache_dir.join(super::super::home::video::VIDEO_CACHE);
+        let videos = &self
+            .ctx
+            .paths()
+            .cache_dir
+            .join(super::super::home::video::VIDEO_CACHE);
         let video_bytes = dir_size_bytes(videos);
         let metadata_bytes = dir_size_bytes(&self.ctx.paths().metadata_dir);
         Ok(CacheStats {

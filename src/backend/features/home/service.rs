@@ -347,7 +347,7 @@ impl HomeService {
         if data.success == 1 {
             return Err(AppError::Api {
                 code: data.risk_code,
-                message: "签到触发米游社人机风控验证，请通过 WebView 完成验证后重试".to_owned(),
+                message: "签到触发米游社人机风控验证，请在米游社完成安全验证后重试".to_owned(),
             });
         }
         Ok(())

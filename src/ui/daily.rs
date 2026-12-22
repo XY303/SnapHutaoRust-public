@@ -446,7 +446,7 @@ impl Shell {
                         )
                         .child(p.badge("原粹树脂", color)),
                 )
-                .child(p.bar(n.current_resin as f32 / max as f32, color)),
+                .child(p.bar(("resin", i), n.current_resin as f32 / max as f32, color)),
         );
         let limit = if n.resin_discount_limit == 0 {
             3

@@ -18,7 +18,13 @@ impl FeedbackService {
         Ok(DiagnosticsInfo {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             os_version: std::env::consts::OS.to_string(),
-            proxy: self.ctx.config().get().network.proxy.map(|_| "已配置".into()),
+            proxy: self
+                .ctx
+                .config()
+                .get()
+                .network
+                .proxy
+                .map(|_| "已配置".into()),
             ..Default::default()
         })
     }
@@ -32,8 +38,12 @@ impl FeedbackService {
                 let start = std::time::Instant::now();
                 let response = request.send().await;
                 ServerStatus {
-                    name: name.into(), url: url.into(),
-                    latency_ms: response.as_ref().ok().map(|_| start.elapsed().as_millis() as u32),
+                    name: name.into(),
+                    url: url.into(),
+                    latency_ms: response
+                        .as_ref()
+                        .ok()
+                        .map(|_| start.elapsed().as_millis() as u32),
                     online: response.is_ok_and(|r| !r.status().is_server_error()),
                 }
             }
@@ -42,6 +52,6 @@ impl FeedbackService {
             check("Snap Hutao API 服务", "https://api.snapgenshin.com/"),
             check("米哈游官方服务", "https://api-takumi.mihoyo.com/")
         );
-        Ok(vec![hutao,official])
+        Ok(vec![hutao, official])
     }
 }

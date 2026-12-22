@@ -1,17 +1,17 @@
 //! 每个应用实例只持有一组业务服务。元数据和缓存管理共享同一个祈愿索引。
-use std::sync::Arc;
 use super::core::CoreContext;
+use std::sync::Arc;
 
-pub mod app;
-pub mod settings;
-pub mod metadata;
-pub mod home;
 pub mod account;
-pub mod feedback;
-pub mod launch_game;
-pub mod gacha_log;
-pub mod daily_note;
+pub mod app;
 pub mod avatar_property;
+pub mod daily_note;
+pub mod feedback;
+pub mod gacha_log;
+pub mod home;
+pub mod launch_game;
+pub mod metadata;
+pub mod settings;
 pub mod wiki;
 
 pub struct Services {
@@ -36,7 +36,10 @@ impl Services {
         Self {
             app: Arc::new(app::AppService::new(ctx.clone(), gacha_log.clone())),
             settings: Arc::new(settings::SettingsService::new(ctx.clone())),
-            metadata: Arc::new(metadata::MetadataService::new(ctx.clone(), gacha_log.clone())),
+            metadata: Arc::new(metadata::MetadataService::new(
+                ctx.clone(),
+                gacha_log.clone(),
+            )),
             home: Arc::new(home::HomeService::new(ctx.clone())),
             account: Arc::new(account::AccountService::new(ctx.clone())),
             feedback: Arc::new(feedback::FeedbackService::new(ctx.clone())),

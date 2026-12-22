@@ -10,21 +10,31 @@ impl Shell {
             .border_b_1()
             .border_color(p.line)
             .child(
-                p.icon(
-                    "pin-nav",
-                    if self.prefs.pinned { "pin" } else { "menu" },
-                    44.,
-                )
-                .rounded_none()
-                .opacity(0.35 + 0.65 * self.pin_swap.sample(w))
-                .when(self.prefs.pinned, |b| b.text_color(p.accent_text))
-                .on_click(act(cx, |s, _, _| {
-                    s.prefs.pinned = !s.prefs.pinned;
-                    s.nav.pin(s.prefs.pinned);
-                    s.pin_swap = Tween::fixed(0.);
-                    s.pin_swap.go(1., 200);
-                    s.save();
-                })),
+                center()
+                    .relative()
+                    .id("pin-nav")
+                    .size(px(44.))
+                    .cursor_pointer()
+                    .child(HoverTint(p.hover, 0.))
+                    .child(switched(
+                        if self.prefs.pinned { "menu" } else { "pin" },
+                        if self.prefs.pinned { "pin" } else { "menu" },
+                        16.,
+                        self.pin_swap.sample(w),
+                        if self.prefs.pinned {
+                            p.accent_text
+                        } else {
+                            p.sub
+                        },
+                    ))
+                    .on_click(act(cx, |s, _, _| {
+                        s.prefs.pinned = !s.prefs.pinned;
+                        s.nav.pin(s.prefs.pinned);
+                        s.inset.go(if s.prefs.pinned { 1. } else { 0. }, 260);
+                        s.pin_swap = Tween::fixed(0.);
+                        s.pin_swap.go(1., 200);
+                        s.save();
+                    })),
             )
             .child(
                 row(8.)
@@ -42,9 +52,19 @@ impl Shell {
                     ),
             )
             .child(
-                p.icon("theme", if p.light { "sun" } else { "moon" }, 44.)
-                    .rounded_none()
-                    .opacity(0.35 + 0.65 * self.theme_swap.sample(w))
+                center()
+                    .relative()
+                    .id("theme")
+                    .size(px(44.))
+                    .cursor_pointer()
+                    .child(HoverTint(p.hover, 0.))
+                    .child(switched(
+                        if p.light { "moon" } else { "sun" },
+                        if p.light { "sun" } else { "moon" },
+                        16.,
+                        self.theme_swap.sample(w),
+                        p.sub,
+                    ))
                     .on_click(act(cx, |s, w, cx| s.theme(w, cx))),
             );
         for (idx, icon) in [
@@ -65,18 +85,15 @@ impl Shell {
                     .w(px(46.))
                     .h_full()
                     .text_color(p.sub)
-                    .hover(move |b| {
-                        b.bg(if idx == 2 {
+                    .relative()
+                    .child(HoverTint(
+                        if idx == 2 {
                             rgb(0xc42b1c).into()
                         } else {
                             p.hover
-                        })
-                        .text_color(if idx == 2 {
-                            white()
-                        } else {
-                            p.sub
-                        })
-                    })
+                        },
+                        0.,
+                    ))
                     .child(glyph(icon, 13.).text_color(p.sub))
                     .on_click(move |_, w, _| match idx {
                         0 => w.minimize_window(),
@@ -236,13 +253,15 @@ impl Shell {
             .bg(if active { p.tint } else { p.inset })
             .border_1()
             .border_color(if active { p.outline } else { p.border })
-            .hover(move |el| {
-                el.bg(if active {
-                    p.accent.opacity(0.29)
+            .relative()
+            .child(HoverTint(
+                if active {
+                    p.accent.opacity(0.12)
                 } else {
                     p.hover
-                })
-            })
+                },
+                10.,
+            ))
             .active(|el| el.opacity(0.75))
             .child(center().w(px(38.)).h_full().flex_none().child(pic))
             .when(t > 0.05, |r| {
@@ -280,8 +299,8 @@ impl Shell {
         let t = self.dialog_fade.value();
         col(0.)
             .relative()
-            .top(px((1. - t) * 20.))
-            .w(px(width))
+            .top(px((1. - t) * 8.))
+            .w(px(width * (0.98 + 0.02 * t)))
             .max_w(relative(0.93))
             .max_h(relative(0.93))
             .bg(p.pop)
@@ -323,58 +342,31 @@ impl Shell {
                     .child(footer),
             )
     }
-
-    fn toasts(&mut self, w: &Window, cx: &Context<Self>) -> Div {
-        let t = self.toast_fade.sample(w);
-        let p = self.paint;
-        let mut layer = div().absolute();
-        use NotificationPosition::*;
-        let (top, left) = match self.config.notification_position {
-            TopLeft => (true, true),
-            TopRight => (true, false),
-            BottomLeft => (false, true),
-            BottomRight => (false, false),
-            Smart => (self.page == Page::Home, self.page == Page::Home),
-        };
-        let offset = px(17. + (1. - t) * 12.);
-        if let Some(message) = self.toast.as_ref().filter(|_| t > 0.) {
-            layer = layer
-                .when(top, |d| d.top(offset))
-                .when(!top, |d| d.bottom(offset))
-                .when(left, |d| {
-                    d.left(px(if self.prefs.pinned { 238. } else { 82. }))
-                })
-                .when(!left, |d| d.right(px(18.)))
-                .child(
-                    row(9.)
-                        .occlude()
-                        .rounded(px(14.))
-                        .p(px(10.))
-                        .max_w(px(390.))
-                        .bg(p.pop)
-                        .opacity(t)
-                        .shadow_lg()
-                        .border_1()
-                        .border_color(p.border)
-                        .child(glyph("info", 18.).text_color(p.accent_text))
-                        .child(text(message.clone(), 13.).min_w_0())
-                        .child(
-                            p.icon("hide-toast", "close", 24.)
-                                .on_click(act(cx, |s, _, _| s.toast_fade.go(0., 150))),
-                        ),
-                );
-        }
-        layer
-    }
 }
 impl Render for Shell {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if cx.reduce_motion() {
+            for tween in [
+                &mut self.nav.progress,
+                &mut self.rail.progress,
+                &mut self.theme_swap,
+                &mut self.pin_swap,
+                &mut self.inset,
+                &mut self.ambient,
+                &mut self.dialog_fade,
+                &mut self.page_fade,
+            ] {
+                tween.finish();
+            }
+            self.sections.values_mut().for_each(Tween::finish);
+        }
         if self.page_fade.done()
             && let Some(page) = self.next.take()
         {
             self.page = page;
             self.page_since = Instant::now();
-            self.page_fade.go(1., 250)
+            self.page_fade
+                .go(1., if cx.reduce_motion() { 0 } else { 250 })
         }
         if !self.dialog_fade.target() && self.dialog_fade.done() {
             self.dialog = None
@@ -382,13 +374,17 @@ impl Render for Shell {
         let p = self.paint;
         let t = self.page_fade.sample(w);
         let width = f32::from(w.viewport_size().width);
-        let left = if self.prefs.pinned { 238. } else { 82. };
+        let left = 82. + 156. * self.inset.sample(w);
         let area = width - left - 22.;
         let home = self.page == Page::Home;
         let page = self.page_content(w, cx);
         #[cfg(windows)]
         self.video.update(
-            home && w.is_visible() && !cx.reduce_motion() && !self.offline,
+            home && w.is_visible()
+                && w.is_window_active()
+                && !self.prefs.pause_video
+                && !cx.reduce_motion()
+                && !self.offline,
             w,
             cx,
         );

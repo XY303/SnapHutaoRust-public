@@ -751,6 +751,7 @@ impl Shell {
                     })
                     .child(space())
                     .child(div().w(px(180.)).child(p.bar(
+                        format!("phase-{phase}"),
                         done as f32 / total.max(1) as f32,
                         if total == done { p.ok } else { p.accent },
                     )))
@@ -779,11 +780,11 @@ impl Shell {
                         format!("{} / {}", q.completed, q.total)
                     };
                     entry = entry
-                        .child(
-                            div()
-                                .w(px(96.))
-                                .child(p.bar(q.completed as f32 / q.total as f32, p.accent)),
-                        )
+                        .child(div().w(px(96.)).child(p.bar(
+                            format!("progress-{phase}-{}", item.id),
+                            q.completed as f32 / q.total as f32,
+                            p.accent,
+                        )))
                         .child(p.hint(detail));
                 }
                 panel = panel.child(entry.child(p.badge(state, p.accent_text)))
@@ -1139,8 +1140,7 @@ impl Shell {
             summary = summary
                 .child(p.badge(format!("v{}", plan.version), p.sub))
                 .child(p.note(home::channel_label(req.channel)))
-                .child(
-                    p.hint(format!(
+                .child(p.hint(format!(
                         "语音：{}",
                         LANGS
                             .iter()
@@ -1149,8 +1149,7 @@ impl Shell {
                             .map(|(_, (_, v))| *v)
                             .collect::<Vec<_>>()
                             .join("、")
-                    )),
-                )
+                    )))
         }
         let mut steps = row(8.);
         let titles = [
@@ -1270,7 +1269,7 @@ impl Shell {
                     }),
             );
             if v.total > 0 {
-                progress = progress.child(p.bar(ratio, color))
+                progress = progress.child(p.bar("package-bar", ratio, color))
             } else if pkg.stage == Stage::Running {
                 progress = progress.child(sweep(p, w, self.page_since))
             }

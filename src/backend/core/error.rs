@@ -1,8 +1,4 @@
-//! 统一错误类型。
-//!
-//! 所有 service 与 command 都返回 [`AppResult`]。错误序列化给前端时固定为
-//! `{ "code": "NOT_FOUND", "message": "..." }`，前端在 `front/src/api/core.js`
-//! 中统一转换为 `BackendError`。
+//! 业务服务统一使用 AppResult。序列化到任务状态时保留稳定的 code 和 message 字段。
 
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 

@@ -139,29 +139,3 @@ pub fn relaunch_elevated() -> bool {
 pub fn relaunch_elevated() -> bool {
     false
 }
-
-/// 在 Tauri 初始化任何窗口/UI 之前检查配置中的 `elevateOnStartup`：
-/// - 若已具备管理员权限，直接返回 `false` 继续启动 UI；
-/// - 若未提权且配置开启了启动提权，则触发 UAC：
-///   - 用户同意提权（新进程已拉起）返回 `true`，调用方应立即退出当前进程且不显示 UI；
-///   - 用户拒绝 UAC 或拉起失败返回 `false`，按普通用户继续启动 UI。
-pub fn maybe_relaunch_before_ui() -> bool {
-    #[cfg(target_os = "windows")]
-    {
-        let Some(appdata) = std::env::var_os("APPDATA") else {
-            return false;
-        };
-        let config_path = std::path::PathBuf::from(appdata)
-            .join("com.snaphutao.rust")
-            .join("config.json");
-        let Ok(config) = crate::backend::core::store::load_json_or_default::<
-            crate::backend::core::config::AppConfig,
-        >(&config_path) else {
-            return false;
-        };
-        if config.elevate_on_startup && !is_elevated() {
-            return relaunch_elevated();
-        }
-    }
-    false
-}

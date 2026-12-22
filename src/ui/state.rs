@@ -47,6 +47,7 @@ pub struct Preferences {
     pub uigf: usize,
     pub domain: usize,
     pub background: usize,
+    pub pause_video: bool,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -61,6 +62,7 @@ impl Default for Preferences {
             uigf: 0,
             domain: 0,
             background: 0,
+            pause_video: false,
         }
     }
 }

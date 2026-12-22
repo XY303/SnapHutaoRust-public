@@ -9,6 +9,7 @@ name = "snap_hutao_lib"
 path = "src/lib.rs"
 
 [features]
+debug-cli = ["dep:crossterm", "dep:ratatui"]
 visual-tests = ["gpui_platform/test-support"]
 
 [profile.dev]
@@ -31,7 +32,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 rfd = "0.17"
 download-api = { path = "../download-api" }
 # 运行时
-log = "0.4.35"
+log = { version = "0.4.35", features = ["std"] }
+ratatui = { version = "0.29", optional = true }
+crossterm = { version = "0.28", optional = true }
 
 # 序列化与错误
 serde = { version = "1.0.229", features = ["derive"] }

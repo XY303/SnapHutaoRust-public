@@ -1,6 +1,6 @@
 # Snap Hutao Rust · 胡桃工具箱
 
-面向 Windows 的《原神》桌面工具。使用 Rust、Tauri 2 和 Vue 3 构建，支持管理游戏安装、查看角色面板、同步祈愿记录和跟踪实时便笺。
+面向 Windows 的《原神》桌面工具。使用 Rust 和 GPUI 构建，支持管理游戏安装、查看角色面板、同步祈愿记录和跟踪实时便笺。
 
 **当前版本为 0.0.1-Alpha。** 反馈中心、角色图鉴、武器图鉴和怪物图鉴仍在开发中。
 
@@ -11,7 +11,7 @@
 | 主页与账号 | 切换游戏账号、查看公告和签到奖励，可开启启动时多账号自动签到 |
 | 启动游戏 | 定位游戏目录、配置启动选项，在官服、B 服和国际服之间转换 |
 | 游戏下载 | 选择语音包，执行全新安装、差异更新或下一版本预下载 |
-| 我的角色 | 按账号刷新角色，搜索和筛选角色，查看属性、武器、天赋、命座与圣遗物评分。战绩提供立绘时可点击预览 |
+| 我的角色 | 按账号刷新角色，搜索和筛选角色，查看属性、武器、天赋、命座与圣遗物评分。战绩提供立绘时在角色面板展示 |
 | 祈愿记录 | 增量或全量刷新记录，查看卡池统计，导入和导出 UIGF 档案 |
 | 实时便笺 | 查看树脂、每日委托、洞天宝钱和探索派遣进度，设置树脂与委托提醒 |
 
@@ -27,53 +27,32 @@
 
 ## 在 Windows 上运行
 
-准备 Git、Node.js 22 LTS（含 npm）、Rust stable（MSVC 工具链）和 WebView2 运行时。安装 Visual Studio Build Tools 时，选择“使用 C++ 的桌面开发”工作负载并包含 Windows SDK。
+需要 Rust stable、Visual Studio Build Tools 的“使用 C++ 的桌面开发”工作负载和 Windows SDK。请安装 x64 MSVC 工具链。GPUI 使用 Direct3D 11，视频背景通过 Media Foundation 解码。未安装 VP9 解码器时使用静态背景。
 
-主程序通过 `../download-api` 引用独立的 [Rust 下载库](https://github.com/XY303/downloader)。在同一父目录打开 PowerShell，按以下步骤获取公开源码和本次验证过的下载库版本。
+仓库通过 ../download-api 引用[独立下载库](https://github.com/XY303/downloader)，请保持两个目录同级。下载库的基准提交为 0ab555382054a6f1409dc9f8889ab0031af0257f。
 
-```powershell
-git clone https://github.com/XY303/downloader.git download-api
-git -C download-api checkout --detach 0ab555382054a6f1409dc9f8889ab0031af0257f
-git clone https://github.com/XY303/SnapHutaoRust-public.git SnapHutaoRust
-Set-Location SnapHutaoRust
-npm ci --prefix front
-cargo install tauri-cli --version "^2" --locked
-cargo tauri dev
-```
-
-Tauri 会启动 Vite 并打开桌面窗口。若前端启动失败，请检查 5173 端口是否已被占用。若 Cargo 提示找不到 `download-api`，请确认 `SnapHutaoRust` 和 `download-api` 两个目录同级，且各自包含 `Cargo.toml`。
-
-### WebView2 调试
-
-以普通用户运行 `cargo tauri dev` 时，主窗口开放本机 CDP 端口 `127.0.0.1:9222`。
-打开 [调试目标列表](http://127.0.0.1:9222/json/list)，或将 `http://127.0.0.1:9222` 用作
-Playwright 的 `connectOverCDP` 地址。
-
-管理员模式默认关闭 CDP。需要调试提权功能时，将开关传给应用。已有启动提权配置可以保留，确认 UAC 后开关会随重启传入。
+在仓库根目录打开 PowerShell 运行以下命令。
 
 ```powershell
-cargo tauri dev -- -- --allow-elevated-cdp
+./tools/native.ps1 run --locked
+./tools/native.ps1 test --locked
+./tools/native.ps1 build --release --locked
 ```
 
-调试口仅监听本机，且没有身份验证。开启前请确认本机运行的进程可信。管理员调试与普通调试使用独立的 WebView2 数据目录，且共用 9222 端口，请一次只运行一个调试实例。常规 Cargo 构建和发布版不会启用此开关。
+脚本会自动查找 PATH 中的 fxc.exe，命令结束后恢复原环境。若 Windows SDK 安装在自定义目录，请确保 fxc.exe 和 rc.exe 位于 PATH 中。标准 SDK 安装也可以直接执行 cargo run --locked。桌面程序位于 [target/release/snap-hutao-rust.exe](target/release/snap-hutao-rust.exe)。程序直接包含界面和本地图片资源，无需启动网页服务。
 
-## 测试与构建
+调试构建可选用 `./tools/native.ps1 run --features debug-cli` 运行分屏控制台。使用 help 查看命令，清除祈愿档案的调试命令会先将匹配档案导出到数据目录的 backups 下。
 
-在主程序仓库根目录运行以下命令。
+### 数据与界面
 
-```powershell
-npm run build --prefix front
-node --test "front/src/**/*.test.mjs"
-cargo test --locked
-cargo tauri build --no-bundle
-```
-
-在 RustRover 或终端里直接使用 Cargo 构建 Release 时，保留默认特性，并先执行 `npm run build --prefix front`，再执行 `cargo build --locked --release`。带 `--no-default-features` 的 CDP 配置仅用于开发，复制到 Release 配置会导致编译失败。
-
-默认可执行文件位于 `target/release/snap-hutao-rust.exe`。[Tauri 配置](tauri.conf.json)已关闭安装包生成。
+- 继续使用 `%APPDATA%\com.snaphutao.rust\userdata.db` 和同一目录下的 config.json。原浏览器 localStorage 中的外观偏好不会自动迁移，原生界面将新偏好保存为 gpui.json。
+- 祈愿导出为 UIGF v4.0，支持导入 v3 和 v4。导出时请使用新的 JSON 文件名，已存在的文件不会被覆盖。
+- 悬停展开侧栏，点击标题栏左侧按钮可固定。主页左下可切换背景、暂停动态背景和自定义卡片。窗口失去焦点或离开主页时释放视频解码器。
+- 账号验证需要网页时将打开系统默认浏览器。登录需在三分钟内完成，部分第三方平台可能限制本地回调。不要向别人分享验证码或凭据。
+- 设置中的自动检查更新、UIGF 版本和网络域名模式保留了原版偏好控件，目前不会改变实际的更新、导出格式和网络路由。图鉴沿用原版示例条目。
 
 ## 源码与致谢
 
-- [Vue 页面](front/src/views)和[公共组件](front/src/components)负责界面与交互。
-- [前端 API](front/src/api)连接 [Rust 业务模块](src/backend/features)，服务注册与命令约定见[后端开发指南](docs/BACKEND.md)。
+- [原生界面](src/ui)包含各个页面、共享控件和动效。[迁移验收记录](docs/GPUI-MIGRATION.md)说明如何使用隔离档案测试。
+- [Rust 业务模块](src/backend/features)由 GPUI 直接调用，服务和任务约定见[后端开发指南](docs/BACKEND.md)。
 - 本项目的部分代码参考了 [Snap Hutao 原项目存档](https://github.com/DGP-Studio/SnapHutaoArchive) 和 [Snap Hutao Remastered](https://github.com/SnapHutaoRemasteringProject/Snap.Hutao.Remastered) 的实现。感谢原作者、重制项目维护者及社区贡献者。

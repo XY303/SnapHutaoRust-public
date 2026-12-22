@@ -9,6 +9,15 @@ impl Shell {
         std::fs::create_dir_all(&dir).expect("snapshot directory");
         let selected = name.to_string_lossy().to_string();
         cx.spawn_in(window, async move |weak, cx| {
+            if selected == "interactions" {
+                let result = interactions(&weak, cx, &dir).await;
+                if let Err(e) = &result {
+                    eprintln!("Interaction test failed: {e:#}");
+                }
+                let _ = cx.update(|w, _| w.remove_window());
+                result.expect("native interactions");
+                return;
+            }
             let cases = [
                 ("home", Page::Home, None),
                 ("feedback", Page::Feedback, None),
@@ -36,6 +45,8 @@ impl Shell {
                 ("showcase", Page::Characters, None),
                 ("daily-data", Page::Daily, None),
                 ("role-menu", Page::Home, Some(Dialog::Account)),
+                ("notifications", Page::Home, None),
+                ("folded", Page::Home, None),
             ];
             for (name, page, dialog) in cases {
                 if selected != "all" && !selected.split(',').any(|s| s == name) {
@@ -49,10 +60,20 @@ impl Shell {
                     }
                     s.next = None;
                     s.page = page;
+                    s.ambient = Tween::fixed(if page == Page::Home { 0. } else { 1. });
+                    s.inset = Tween::fixed(0.);
                     s.page_since = Instant::now();
                     s.dialog = None;
                     s.prefs.pinned = false;
                     s.nav.pin(false);
+                    if name == "notifications" {
+                        s.toast("已切换至暗色主题", cx);
+                        s.toast("实时便笺已刷新", cx);
+                        s.error("请稍后重试", cx)
+                    }
+                    if name == "folded" {
+                        s.notices.fold();
+                    }
                     if name == "history" {
                         s.gacha.tab = 1
                     }
@@ -250,4 +271,207 @@ fn sample_data(s: &mut Shell) {
         total_score: Some(186.),
         ..Default::default()
     });
+}
+fn redraw(cx: &mut AsyncWindowContext) -> anyhow::Result<()> {
+    cx.update(|w, cx| {
+        w.simulate_next_frame(cx);
+        w.refresh();
+        w.draw(cx).clear(cx)
+    })
+}
+fn click(cx: &mut AsyncWindowContext, x: f32, y: f32) -> anyhow::Result<()> {
+    let position = point(px(x), px(y));
+    cx.update(|w, cx| {
+        w.simulate_mouse_move(position, cx);
+        w.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        w.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+    })?;
+    redraw(cx)
+}
+async fn settle(cx: &mut AsyncWindowContext) -> anyhow::Result<()> {
+    for ms in [170, 300] {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        redraw(cx)?;
+    }
+    Ok(())
+}
+fn photo(cx: &mut AsyncWindowContext, dir: &std::path::Path, name: &str) -> anyhow::Result<()> {
+    let frame = cx.update(|w, _| w.render_to_image())??;
+    frame.save(dir.join(format!("{name}.png")))?;
+    Ok(())
+}
+async fn interactions(
+    weak: &WeakEntity<Shell>,
+    cx: &mut AsyncWindowContext,
+    dir: &std::path::Path,
+) -> anyhow::Result<()> {
+    use anyhow::ensure;
+    weak.update(cx, |s, cx| {
+        s.prefs.pinned = false;
+        s.nav = Reveal::new(false);
+        s.inset = Tween::fixed(0.);
+        s.prefs.collapse = false;
+        s.rail = Reveal::new(true);
+        s.notices = Default::default();
+        cx.notify();
+    })?;
+    redraw(cx)?;
+    settle(cx).await?;
+    click(cx, 22., 22.)?;
+    ensure!(weak.update(cx, |s, _| s.prefs.pinned)?, "pin button");
+    settle(cx).await?;
+    ensure!(
+        weak.update(cx, |s, _| s.nav.progress.value() == 1.)?,
+        "expand navigation"
+    );
+    click(cx, 22., 22.)?;
+    settle(cx).await?;
+    ensure!(
+        weak.update(cx, |s, _| !s.prefs.pinned && s.nav.progress.value() == 0.)?,
+        "unpin navigation"
+    );
+    eprintln!("Interaction: sidebar pin/unpin OK");
+    for (page, y) in [
+        (Page::Feedback, 127.),
+        (Page::Launch, 196.),
+        (Page::Gacha, 238.),
+        (Page::Daily, 280.),
+        (Page::Characters, 324.),
+        (Page::Avatars, 438.),
+        (Page::Weapons, 478.),
+        (Page::Monsters, 522.),
+        (Page::Settings, 641.),
+        (Page::Home, 81.),
+    ] {
+        click(cx, 40., y)?;
+        let pending = weak.update(cx, |s, _| s.next)?;
+        ensure!(pending == Some(page), "route {page:?}, pending {pending:?}");
+        cx.update(|w, cx| w.simulate_mouse_move(point(px(560.), px(450.)), cx))?;
+        settle(cx).await?;
+        ensure!(
+            weak.update(cx, |s, _| s.page == page
+                && s.next.is_none()
+                && s.page_fade.value() == 1.)?,
+            "route {page:?} didn't settle"
+        );
+        eprintln!("Interaction: {page:?} OK");
+        match page {
+            Page::Launch => {
+                click(cx, 361., 154.)?;
+                settle(cx).await?;
+                ensure!(
+                    weak.update(cx, |s, _| s
+                        .sections
+                        .get("resources")
+                        .is_some_and(|t| !t.target()))?,
+                    "collapse install section"
+                );
+                click(cx, 361., 154.)?;
+                settle(cx).await?;
+                ensure!(
+                    weak.update(cx, |s, _| s.sections["resources"].target())?,
+                    "expand install section"
+                );
+                click(cx, 800., 78.)?;
+                settle(cx).await?;
+                ensure!(
+                    weak.update(cx, |s, _| s.dialog == Some(Dialog::Package))?,
+                    "open package"
+                );
+                click(cx, 190., 186.)?;
+                settle(cx).await?;
+                ensure!(
+                    weak.update(cx, |s, _| s.dialog.is_none())?,
+                    "dismiss package"
+                );
+            }
+            Page::Gacha => {
+                click(cx, 210., 133.)?;
+                settle(cx).await?;
+                ensure!(weak.update(cx, |s, _| s.gacha.tab == 1)?, "select history");
+                click(cx, 1047., 78.)?;
+                settle(cx).await?;
+                ensure!(
+                    weak.update(cx, |s, _| s.dialog == Some(Dialog::Uigf))?,
+                    "open import dialog"
+                );
+                click(cx, 180., 200.)?;
+                settle(cx).await?;
+                ensure!(
+                    weak.update(cx, |s, _| s.dialog.is_none())?,
+                    "dismiss import dialog"
+                );
+            }
+            Page::Settings => {
+                click(cx, 1024., 278.)?;
+                settle(cx).await?;
+                ensure!(weak.update(cx, |s, _| s.menu.is_some())?, "open theme menu");
+                photo(cx, dir, "settings-menu")?;
+                click(cx, 270., 89.)?;
+                settle(cx).await?;
+                ensure!(
+                    weak.update(cx, |s, _| s.menu.is_none())?,
+                    "dismiss dropdown"
+                );
+                let light = weak.update(cx, |s, _| s.paint.light)?;
+                click(cx, 990., 21.)?;
+                settle(cx).await?;
+                ensure!(
+                    weak.update(cx, |s, _| s.paint.light != light)?,
+                    "switch theme"
+                );
+                photo(cx, dir, "theme-toggle")?;
+                click(cx, 990., 21.)?;
+                settle(cx).await?;
+                ensure!(
+                    weak.update(cx, |s, _| s.paint.light == light)?,
+                    "restore theme"
+                );
+                weak.update(cx, |s, _| s.notices = Default::default())?;
+            }
+            _ => {}
+        }
+    }
+    click(cx, 997., 409.)?;
+    settle(cx).await?;
+    ensure!(
+        weak.update(cx, |s, _| s.prefs.collapse)?,
+        "collapse home cards"
+    );
+    click(cx, 1000., 71.)?;
+    settle(cx).await?;
+    ensure!(weak.update(cx, |s, _| !s.prefs.collapse)?, "restore cards");
+    click(cx, 39., 596.)?;
+    settle(cx).await?;
+    ensure!(
+        weak.update(cx, |s, _| s.dialog == Some(Dialog::Account) && s.login.add)?,
+        "open login"
+    );
+    click(cx, 338., 312.)?;
+    settle(cx).await?;
+    ensure!(weak.update(cx, |s, _| s.login.tab == 1)?, "switch SMS");
+    click(cx, 167., 190.)?;
+    settle(cx).await?;
+    ensure!(
+        weak.update(cx, |s, _| s.dialog.is_none())?,
+        "dismiss account"
+    );
+    eprintln!("Interaction: all checks passed");
+    Ok(())
 }

@@ -1,4 +1,4 @@
-//! 启动器视频缓存，仅把完整且已识别的视频发布到 WebView 资源目录。
+//! 启动器视频缓存，仅把完整且已识别的视频放入独立的视频缓存目录。
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};

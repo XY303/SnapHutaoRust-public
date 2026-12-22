@@ -1,6 +1,6 @@
 //! Debug 专属控制台调试命令行模块。
 //!
-//! 独立于 `backend` 与 `front`，仅在 `cfg(debug_assertions)` 下编译并启动。
+//! 在调试构建中通过 debug-cli 功能启用。
 
 mod helper;
 mod tui;
@@ -10,12 +10,16 @@ use std::io::{self, BufRead, Write};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 
+use crate::backend::features::Services;
 use chrono::Local;
 use log::Level;
-use tauri::{AppHandle, Manager};
-use tauri_plugin_log::{Target, TargetKind, fern};
+use std::sync::Arc;
 
-use crate::backend::features::gacha_log::GachaLogService;
+#[derive(Clone)]
+struct Console {
+    services: Arc<Services>,
+    runtime: tokio::runtime::Handle,
+}
 
 const MAX_LOG_ENTRIES: usize = 2000;
 
@@ -32,22 +36,18 @@ fn log_buffer() -> &'static Mutex<VecDeque<LogEntry>> {
     LOG_BUFFER.get_or_init(|| Mutex::new(VecDeque::with_capacity(256)))
 }
 
-/// 返回接入分屏日志区的 `tauri_plugin_log` Target。
-pub fn log_target() -> Target {
-    let dispatch = fern::Dispatch::new().chain(fern::Output::call(|record| {
-        let entry = LogEntry {
-            timestamp: Local::now().format("%H:%M:%S").to_string(),
-            level: record.level(),
-            message: format!("{}", record.args()),
-        };
-        if let Ok(mut buf) = log_buffer().lock() {
-            if buf.len() >= MAX_LOG_ENTRIES {
-                buf.pop_front();
-            }
-            buf.push_back(entry);
+pub fn record(level: Level, message: String) {
+    let entry = LogEntry {
+        timestamp: Local::now().format("%H:%M:%S").to_string(),
+        level,
+        message,
+    };
+    if let Ok(mut buf) = log_buffer().lock() {
+        if buf.len() >= MAX_LOG_ENTRIES {
+            buf.pop_front();
         }
-    }));
-    Target::new(TargetKind::Dispatch(dispatch))
+        buf.push_back(entry);
+    }
 }
 
 pub(super) fn snapshot_logs() -> Vec<LogEntry> {
@@ -66,7 +66,11 @@ enum Command<'a> {
 }
 
 /// 在后台线程启动分屏控制台调试命令行。
-pub fn spawn(app: AppHandle) {
+pub fn spawn(services: Arc<Services>) {
+    let app = Console {
+        services,
+        runtime: tokio::runtime::Handle::current(),
+    };
     let _ = thread::Builder::new()
         .name("debug-cli".to_owned())
         .spawn(move || {
@@ -76,7 +80,7 @@ pub fn spawn(app: AppHandle) {
         });
 }
 
-fn run_plain_loop(app: AppHandle) {
+fn run_plain_loop(app: Console) {
     println!("[debug-cli] 调试命令行已启动，输入 \"help\" 查看可用命令。");
     print_prompt();
     let stdin = io::stdin();
@@ -109,7 +113,7 @@ fn parse_command(line: &str) -> Command<'_> {
     }
 }
 
-pub(super) fn execute_line(app: &AppHandle, line: &str) -> Vec<String> {
+fn execute_line(app: &Console, line: &str) -> Vec<String> {
     match parse_command(line) {
         Command::Help => vec![
             "可用命令：".to_owned(),
@@ -121,8 +125,8 @@ pub(super) fn execute_line(app: &AppHandle, line: &str) -> Vec<String> {
                 .to_owned(),
         ],
         Command::GachaList => {
-            let service = app.state::<GachaLogService>();
-            match tauri::async_runtime::block_on(service.list_archives()) {
+            let service = &app.services.gacha_log;
+            match app.runtime.block_on(service.list_archives()) {
                 Ok(archives) if archives.is_empty() => {
                     vec!["当前没有任何祈愿档案。".to_owned()]
                 }
@@ -137,14 +141,33 @@ pub(super) fn execute_line(app: &AppHandle, line: &str) -> Vec<String> {
             }
         }
         Command::GachaClear(pattern) => {
-            let service = app.state::<GachaLogService>();
-            let result = tauri::async_runtime::block_on(async {
+            let service = &app.services.gacha_log;
+            let result = app.runtime.block_on(async {
                 let archives = service.list_archives().await?;
                 let matched: Vec<_> = archives
                     .into_iter()
                     .filter(|archive| wildcard_match(pattern, &archive.uid))
                     .collect();
 
+                // A debug wildcard must never remove the only copy of a user's history.
+                if !matched.is_empty() {
+                    let backup = app
+                        .services
+                        .ctx
+                        .paths()
+                        .data_dir
+                        .join("backups")
+                        .join(format!(
+                            "gacha-before-clear-{}.json",
+                            Local::now().format("%Y%m%d-%H%M%S-%f")
+                        ));
+                    service
+                        .export_uigf(
+                            matched.iter().map(|a| a.uid.clone()).collect(),
+                            backup.display().to_string(),
+                        )
+                        .await?;
+                }
                 let mut cleared = Vec::with_capacity(matched.len());
                 for archive in matched {
                     service.remove_archive(archive.uid.clone()).await?;
@@ -231,7 +254,10 @@ mod tests {
         assert_eq!(parse_command("help"), Command::Help);
         assert_eq!(parse_command("?"), Command::Help);
         assert_eq!(parse_command("gacha list"), Command::GachaList);
-        assert_eq!(parse_command("gacha clear 100*"), Command::GachaClear("100*"));
+        assert_eq!(
+            parse_command("gacha clear 100*"),
+            Command::GachaClear("100*")
+        );
         assert_eq!(parse_command("gacha clear"), Command::Unknown);
     }
 }

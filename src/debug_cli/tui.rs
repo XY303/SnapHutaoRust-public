@@ -3,6 +3,7 @@
 use std::io::{self, IsTerminal};
 use std::time::Duration;
 
+use super::Console;
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::execute;
 use crossterm::terminal::{
@@ -15,11 +16,10 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
-use tauri::{AppHandle, Manager};
 
-use crate::backend::features::gacha_log::GachaLogService;
-
-use super::helper::{CompletionItem, TokenKind, classify_tokens, compute_completions, compute_hint};
+use super::helper::{
+    CompletionItem, TokenKind, classify_tokens, compute_completions, compute_hint,
+};
 use super::{execute_line, snapshot_logs};
 
 const MAX_OUTPUT_LINES: usize = 500;
@@ -61,9 +61,11 @@ impl TuiState {
         }
     }
 
-    fn refresh_uid_cache(&mut self, app: &AppHandle) {
-        let service = app.state::<GachaLogService>();
-        self.cached_uids = tauri::async_runtime::block_on(service.list_archives())
+    fn refresh_uid_cache(&mut self, app: &Console) {
+        let service = &app.services.gacha_log;
+        self.cached_uids = app
+            .runtime
+            .block_on(service.list_archives())
             .map(|archives| archives.into_iter().map(|a| a.uid).collect())
             .unwrap_or_default();
     }
@@ -112,7 +114,7 @@ impl TuiState {
     }
 }
 
-pub(super) fn run_tui(app: AppHandle) -> io::Result<()> {
+pub(super) fn run_tui(app: Console) -> io::Result<()> {
     if !io::stdout().is_terminal() || !io::stdin().is_terminal() {
         return Err(io::Error::other("non-interactive terminal"));
     }
@@ -137,14 +139,15 @@ pub(super) fn run_tui(app: AppHandle) -> io::Result<()> {
 
 fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    app: &AppHandle,
+    app: &Console,
     state: &mut TuiState,
 ) -> io::Result<()> {
     loop {
         let logs = snapshot_logs();
-        let (comp_start, completions) = compute_completions(&state.input[..state.cursor_byte], || {
-            state.cached_uids.clone()
-        });
+        let (comp_start, completions) =
+            compute_completions(&state.input[..state.cursor_byte], || {
+                state.cached_uids.clone()
+            });
         if !completions.is_empty() && state.completion_index >= completions.len() {
             state.completion_index = 0;
         }
@@ -174,7 +177,7 @@ fn event_loop(
 
 /// 返回 `true` 表示退出 TUI 循环。
 fn handle_key(
-    app: &AppHandle,
+    app: &Console,
     state: &mut TuiState,
     key: KeyEvent,
     comp_start: usize,
@@ -353,7 +356,9 @@ fn render_log_pane(
         })
         .collect();
 
-    let paragraph = Paragraph::new(lines).block(block).wrap(Wrap { trim: false });
+    let paragraph = Paragraph::new(lines)
+        .block(block)
+        .wrap(Wrap { trim: false });
     frame.render_widget(paragraph, area);
 }
 

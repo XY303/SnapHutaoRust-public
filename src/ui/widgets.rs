@@ -145,7 +145,8 @@ impl Paint {
             .rounded(px(6.))
             .cursor_pointer()
             .text_color(self.sub)
-            .hover(move |el| el.bg(self.hover).text_color(self.fg))
+            .relative()
+            .child(HoverTint(self.hover, 6.))
             .active(move |el| el.bg(self.tint))
             .child(glyph(name, n.min(32.) * 0.5).text_color(self.sub))
     }
@@ -168,13 +169,15 @@ impl Paint {
             .whitespace_nowrap()
             .cursor_pointer()
             .when(primary, |b| b.font_weight(FontWeight::SEMIBOLD))
-            .hover(move |el| {
-                el.bg(if primary {
-                    self.accent.lighten(0.12)
+            .relative()
+            .child(HoverTint(
+                if primary {
+                    white().opacity(0.16)
                 } else {
                     self.hover
-                })
-            })
+                },
+                6.,
+            ))
             .active(|el| el.opacity(0.72))
     }
     pub fn primary(self, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
@@ -202,20 +205,20 @@ impl Paint {
                     .border_color(self.outline)
             })
     }
-    pub fn bar(self, ratio: f32, color: Hsla) -> Div {
+    pub fn bar(self, id: impl Into<ElementId>, ratio: f32, color: Hsla) -> Div {
         div()
             .w_full()
             .h(px(5.))
             .rounded_full()
             .bg(self.hover)
             .overflow_hidden()
-            .child(
-                div()
-                    .h_full()
-                    .rounded_full()
-                    .bg(color)
-                    .w(relative(ratio.clamp(0., 1.))),
-            )
+            .relative()
+            .child(GrowingBar {
+                id: id.into(),
+                ratio,
+                color,
+                round: 20.,
+            })
     }
     pub fn field(
         self,
@@ -301,30 +304,50 @@ impl Paint {
         f: impl Fn(&mut Shell, usize, &mut Context<Shell>) + 'static,
     ) -> Div {
         let f = std::rc::Rc::new(f);
+        let widths: Vec<f32> = labels
+            .iter()
+            .map(|v| {
+                v.chars()
+                    .map(|c| if c.is_ascii() { 7.5 } else { 13.5 })
+                    .sum::<f32>()
+                    + 25.
+            })
+            .collect();
+        let left = 3. + widths.iter().take(selected).map(|w| w + 1.).sum::<f32>();
         let mut r = row(1.)
+            .relative()
             .flex_none()
             .rounded(px(10.))
             .border_1()
             .border_color(self.line)
             .bg(self.inset)
-            .p(px(3.));
+            .p(px(3.))
+            .child(Indicator {
+                id,
+                x: left,
+                width: widths.get(selected).copied().unwrap_or_default(),
+                color: if self.light {
+                    white()
+                } else {
+                    rgb(0x293042).into()
+                },
+            });
         for (i, label) in labels.iter().enumerate() {
             let f = f.clone();
             r = r.child(
                 center()
                     .id((id, i))
                     .h(px(28.))
-                    .px(px(12.))
+                    .w(px(widths[i]))
+                    .whitespace_nowrap()
                     .rounded(px(6.))
                     .cursor_pointer()
                     .text_size(px(13.))
                     .text_color(self.sub)
-                    .hover(move |b| b.bg(self.hover))
+                    .relative()
+                    .child(HoverTint(self.hover, 6.))
                     .when(i == selected, |b| {
-                        b.text_color(self.fg)
-                            .bg(self.pop.lighten(0.04))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .shadow_sm()
+                        b.text_color(self.fg).font_weight(FontWeight::SEMIBOLD)
                     })
                     .child(label.to_string())
                     .on_click(act(cx, move |s, _, cx| f(s, i, cx))),

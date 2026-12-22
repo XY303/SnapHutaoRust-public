@@ -87,6 +87,7 @@ impl Shell {
         {
             self.video.source(None);
             if let Some(video) = video
+                && !self.prefs.pause_video
                 && !self.offline
                 && !cx.reduce_motion()
             {
@@ -144,7 +145,8 @@ impl Shell {
         {
             let _ = w.drop_image(prev);
         }
-        if self.page == Page::Home {
+        let ambient = self.ambient.sample(w);
+        if ambient < 1. {
             if let Some(prev) = &self.home.previous {
                 layer = layer.child(
                     img(prev.clone())
@@ -163,16 +165,26 @@ impl Shell {
                         img(wall.clone())
                             .size_full()
                             .object_fit(ObjectFit::Cover)
-                            .opacity(t),
+                            .opacity(t * (1. - ambient)),
                     )
-                    .child(div().absolute().inset_0().bg(rgba(0x080b141e)));
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .bg(rgba(0x080b141e).opacity(1. - ambient)),
+                    );
             }
-        } else if let Some(ambient) = &self.home.ambient {
+        }
+        if ambient > 0.
+            && let Some(blurred) = &self.home.ambient
+        {
             layer = layer.child(
-                img(ambient.clone())
+                img(blurred.clone())
+                    .absolute()
+                    .inset_0()
                     .size_full()
                     .object_fit(ObjectFit::Cover)
-                    .opacity(0.24 * t),
+                    .opacity(0.24 * t * ambient),
             );
         }
         layer
@@ -284,7 +296,8 @@ impl Shell {
         let p = self.paint;
         let card = self.glass().id(("quick", i)).when(i != 4, |c| {
             c.cursor_pointer()
-                .hover(move |b| b.bg(p.pop))
+                .relative()
+                .child(HoverTint(p.inset, 16.))
                 .on_click(act(cx, move |s, _, cx| {
                     s.go(if i == 3 { Page::Gacha } else { Page::Daily }, cx)
                 }))
@@ -345,7 +358,13 @@ impl Shell {
                 }
                 card.child(
                     head(navpic("DailyNote", 16.), "实时便笺").child(
-                        p.icon("refresh-note", "refresh", 25.)
+                        center()
+                            .id("refresh-note")
+                            .size(px(25.))
+                            .cursor_pointer()
+                            .relative()
+                            .child(HoverTint(p.hover, 6.))
+                            .child(spin(p.sub, self.busy.contains("notes")))
                             .on_click(act(cx, |s, _, cx| s.refresh_notes(s.uid(), cx))),
                     ),
                 )
@@ -364,7 +383,7 @@ impl Shell {
                                         .child(strong(resin, 14.))
                                         .child(p.hint(format!("/ {max}"))),
                                 )
-                                .child(p.bar(ratio, p.accent).h(px(4.))),
+                                .child(p.bar("quick-resin", ratio, p.accent).h(px(4.))),
                         ),
                 )
                 .child(cells)
@@ -636,6 +655,37 @@ impl Shell {
             }
             bottom = bottom.child(dots)
         }
+        if self
+            .backgrounds
+            .get(self.prefs.background)
+            .is_some_and(|bg| bg.video_url.is_some())
+            && !cx.reduce_motion()
+        {
+            let paused = self.prefs.pause_video;
+            bottom = bottom.child(
+                p.icon("pause-video", if paused { "play" } else { "pause" }, 30.)
+                    .bg(p.glass)
+                    .rounded_full()
+                    .tooltip(move |w, cx| {
+                        gpui_component::tooltip::Tooltip::new(if paused {
+                            "播放动态背景"
+                        } else {
+                            "暂停动态背景，释放视频内存"
+                        })
+                        .build(w, cx)
+                    })
+                    .on_click(act(cx, |s, _, cx| {
+                        s.prefs.pause_video = !s.prefs.pause_video;
+                        if s.prefs.pause_video {
+                            #[cfg(windows)]
+                            s.video.stop();
+                            s.save();
+                        } else {
+                            s.wallpaper(s.prefs.background, cx)
+                        }
+                    })),
+            );
+        }
         bottom = bottom.child(
             p.base("customize", false)
                 .rounded_full()
@@ -744,14 +794,13 @@ impl Shell {
                             .cursor_pointer()
                             .bg(p.glass)
                             .hover(move |b| b.bg(p.pop))
-                            .child(glyph(
-                                if self.rail.progress.target() {
-                                    "chevron-up"
-                                } else {
-                                    "chevron-down"
-                                },
-                                13.,
-                            ))
+                            .child(
+                                glyph("chevron-down", 13.)
+                                    .text_color(p.sub)
+                                    .with_transformation(Transformation::rotate(radians(
+                                        t * std::f32::consts::PI,
+                                    ))),
+                            )
                             .on_click(act(cx, |s, _, _| {
                                 s.prefs.collapse = !s.prefs.collapse;
                                 s.rail.pin(!s.prefs.collapse);
@@ -763,7 +812,7 @@ impl Shell {
         row(14.)
             .size_full()
             .p(px(14.))
-            .pl(px(if self.prefs.pinned { 238. } else { 82. }))
+            .pl(px(82. + 156. * self.inset.value()))
             .child(left.child(bottom))
             .child(rail.child(space()).child(self.play_dock(cx)))
     }

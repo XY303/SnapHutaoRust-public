@@ -69,7 +69,7 @@ fn rarity(p: Paint, rank: u8) -> Hsla {
         _ => p.sub,
     }
 }
-fn meter(label: &'static str, num: String, ratio: f32, color: Hsla) -> Div {
+fn meter(pool: u32, label: &'static str, num: String, ratio: f32, color: Hsla) -> Div {
     row(3.)
         .relative()
         .flex_1()
@@ -78,15 +78,12 @@ fn meter(label: &'static str, num: String, ratio: f32, color: Hsla) -> Div {
         .overflow_hidden()
         .bg(color.opacity(0.12))
         .text_color(color)
-        .child(
-            div()
-                .absolute()
-                .left_0()
-                .top_0()
-                .bottom_0()
-                .w(relative(ratio.min(1.)))
-                .bg(color.opacity(0.22)),
-        )
+        .child(GrowingBar {
+            id: (label, pool).into(),
+            ratio,
+            color: color.opacity(0.22),
+            round: 16.,
+        })
         .child(text(label, 11.).pl(px(7.)))
         .child(space())
         .child(strong(num, 11.).pr(px(7.)))
@@ -557,12 +554,14 @@ impl Shell {
                 .child(
                     row(6.)
                         .child(meter(
+                            pool.gacha_type,
                             "距上次五星",
                             format!("{}/{}", pool.pity5, pool.max_pity),
                             pool.pity5 as f32 / max,
                             p.warn,
                         ))
                         .child(meter(
+                            pool.gacha_type,
                             "距上次四星",
                             pool.pity4.to_string(),
                             pool.pity4 as f32 / 10.,
@@ -631,15 +630,12 @@ impl Shell {
                         .rounded(px(6.))
                         .bg(p.inset)
                         .overflow_hidden()
-                        .child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top_0()
-                                .bottom_0()
-                                .w(relative(width))
-                                .bg(color.opacity(0.24)),
-                        )
+                        .child(GrowingBar {
+                            id: format!("pity-{}-{}", pool.gacha_type, item.id).into(),
+                            ratio: width,
+                            color: color.opacity(0.24),
+                            round: 6.,
+                        })
                         .child(icon)
                         .child(text(item.name.clone(), 12.).flex_1().truncate())
                         .child(strong(item.pity.to_string(), 13.).text_color(color));

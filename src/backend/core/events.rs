@@ -23,7 +23,9 @@ pub mod names {
 
 pub fn emit<P: Serialize>(bus: &EventBus, event: &'static str, payload: P) {
     match serde_json::to_value(payload) {
-        Ok(value) => { let _ = bus.try_send((event, value)); }
+        Ok(value) => {
+            let _ = bus.try_send((event, value));
+        }
         Err(err) => log::warn!("发送事件 {event} 失败：{err}"),
     }
 }

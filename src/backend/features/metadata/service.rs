@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-
 use crate::backend::core::tasks::TaskReporter;
 use crate::backend::core::{AppResult, CoreContext, store};
 use crate::backend::features::gacha_log::GachaLogService;
@@ -43,10 +42,9 @@ impl MetadataService {
     /// 在后台同步元数据，返回后台任务 ID。
     pub async fn sync(&self) -> AppResult<u64> {
         let gacha = self.gacha.clone();
-        let task_id = self
-            .ctx
-            .tasks()
-            .spawn("静态元数据同步", move |reporter| sync_metadata(gacha, reporter));
+        let task_id = self.ctx.tasks().spawn("静态元数据同步", move |reporter| {
+            sync_metadata(gacha, reporter)
+        });
         Ok(task_id)
     }
 }
@@ -57,14 +55,14 @@ fn manifest_path(ctx: &CoreContext) -> PathBuf {
 
 async fn sync_metadata(gacha: Arc<GachaLogService>, reporter: TaskReporter) -> AppResult<()> {
     reporter.progress(0.1, Some("正在检查本地资源索引"));
-        let updated = gacha.update_icon_metadata_if_needed().await?;
-        reporter.progress(
-            1.0,
-            Some(if updated {
-                "本地资源索引已更新"
-            } else {
-                "本地资源索引未变化"
-            }),
-        );
+    let updated = gacha.update_icon_metadata_if_needed().await?;
+    reporter.progress(
+        1.0,
+        Some(if updated {
+            "本地资源索引已更新"
+        } else {
+            "本地资源索引未变化"
+        }),
+    );
     Ok(())
 }
