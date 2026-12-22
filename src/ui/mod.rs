@@ -49,6 +49,7 @@ mod wiki;
 mod gacha;
 mod daily;
 mod characters;
+mod account;
 mod launch;
 mod shell;
 #[cfg(feature="visual-tests")]
@@ -64,7 +65,7 @@ struct Shell {
     api:Arc<Services>,offline:bool, config:AppConfig, prefs:Preferences, paint:Paint,
     menu:Option<Choices>, cache_bytes:u64, wiki:wiki::Wiki,
     copied:bool, feedback:Vec<crate::backend::features::feedback::model::ServerStatus>,page_since:Instant,
-    characters:characters::Characters,launch:launch::Launch, daily:daily::Daily, gacha:gacha::ArchiveView,home:home::Home,
+    login:account::Login,characters:characters::Characters,launch:launch::Launch, daily:daily::Daily, gacha:gacha::ArchiveView,home:home::Home,
     users:Vec<MihoyoUser>, notes:Vec<DailyNote>, signed:SignInStatus,
     installation:Option<GameInstallation>, options:LaunchOptions,
     announcements:Vec<Announcement>, backgrounds:Vec<LauncherBackground>,
@@ -86,7 +87,7 @@ impl Shell {
             page:Page::Home,next:None, page_fade:Tween::fixed(1.),dialog:None,dialog_fade:Tween::fixed(0.),
             nav:Reveal::new(prefs.pinned),rail:Reveal::new(!prefs.collapse),theme_swap:Tween::fixed(1.),pin_swap:Tween::fixed(1.),
             menu:None,cache_bytes:0,wiki:wiki::Wiki::default(),copied:false,feedback:vec![],page_since:Instant::now(),
-            characters:Default::default(),launch:Default::default(),daily:Default::default(),gacha:Default::default(),home:home::Home::default(),paint:Paint::new(light),config,prefs,api,offline,users:vec![],notes:vec![],signed:Default::default(),installation:None,options:Default::default(),
+            login:Default::default(),characters:Default::default(),launch:Default::default(),daily:Default::default(),gacha:Default::default(),home:home::Home::default(),paint:Paint::new(light),config,prefs,api,offline,users:vec![],notes:vec![],signed:Default::default(),installation:None,options:Default::default(),
             announcements:vec![],backgrounds:vec![],toast:None,toast_fade:Tween::fixed(0.),toast_id:0,busy:Default::default(),
             inputs:Default::default(),sections:Default::default(),scroll:Default::default(),focus:cx.focus_handle(),
         };
@@ -123,7 +124,7 @@ impl Shell {
     fn reload_users(&mut self,cx:&mut Context<Self>){
         self.job("users",cx,|api|async move{Ok((api.account.list_users().await?,api.daily_note.list().await?))},|s,(users,notes),cx|{
             let prev=s.uid();
-            s.users=users;s.notes=notes;s.signed=Default::default();
+            s.users=users;s.notes=notes;s.signed=Default::default();s.check_auto_sign(cx);
             if prev!=s.uid() {
                 s.home.pools.clear();
                 if s.page==Page::Characters{s.load_characters(false,cx)}
@@ -192,7 +193,7 @@ impl Shell {
     }
     fn value(&self,id:&str,cx:&App)->String{self.inputs.get(id).map(|i|i.read(cx).value().to_string()).unwrap_or_default()}
     fn open(&mut self,d:Dialog){self.menu=None;self.dialog=Some(d);self.dialog_fade.go(1.,350);self.nav.generation+=1;}
-    fn close(&mut self){self.menu=None;self.dialog_fade.go(0.,150);}
+    fn close(&mut self){if self.dialog==Some(Dialog::Account){self.stop_login()}self.menu=None;self.dialog_fade.go(0.,150);}
     fn go(&mut self,page:Page,cx:&mut Context<Self>){
         self.close();
         if self.page==page {self.next=None;self.page_fade.go(1.,180);return}
@@ -249,7 +250,7 @@ impl Shell {
                 s.cache_bytes=data.total_bytes;s.toast("本地缓存已清理",cx);
             })),
             Dialog::External=> self.confirm("即将跳转外站","即将打开外部站点，该站点不由本工具开发者负责：更好的原神·狛荷屋\nhttps://www.bilibili.com/toy/Komaniya","确认打开",cx,|s,cx|s.browse("https://www.bilibili.com/toy/Komaniya",cx)),
-            _=>self.modal("账号与角色管理",714.,div(),self.cancel(cx),cx),
+            Dialog::Account|Dialog::RemoveUser=>self.account_dialog(d,w,cx),
         }
     }
 }

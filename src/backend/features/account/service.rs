@@ -437,7 +437,7 @@ impl AccountService {
     }
 
     /// 打开国际服第三方 OAuth 登录窗口（对齐 C# OverseaThirdPartyLoginWebView2ContentProvider）。
-    pub async fn open_third_party_login(&self, kind: OverseaThirdPartyKind) -> AppResult<()> {
+    pub async fn open_third_party_login(&self, kind: OverseaThirdPartyKind) -> AppResult<(String,String)> {
         let (route, type_code, client_id, extra) = match kind {
             OverseaThirdPartyKind::Google => (
                 "google",
@@ -482,9 +482,7 @@ impl AccountService {
             "https://account.hoyoverse.com/single-page/third-party-oauth.html?client_id={client_id}&route={route}&callback_method=deeplink&message_id={msg_uuid}&lang={lang}&scheme={scheme}{extra}"
         );
         let token = callback.wait(&url, super::browser::OAUTH).await?;
-        crate::backend::core::events::emit(self.ctx.app(), "account:third_party_token",
-            json!({ "thirdpartyType": type_code, "token": token }));
-        Ok(())
+        Ok((type_code.to_owned(),token))
     }
 
     /// 使用国际服第三方 OAuth Token 登录（对齐 C# HoyoPlayPassportClientOversea.LoginByThirdPartyAsync）。
@@ -693,7 +691,7 @@ impl AccountService {
     }
 
     /// 交由默认浏览器完成人机验证。
-    pub async fn verify_geetest(&self, raw_aigis: String, is_oversea: bool) -> AppResult<()> {
+    pub async fn verify_geetest(&self, raw_aigis: String, is_oversea: bool) -> AppResult<String> {
         let session: AigisSession = serde_json::from_str(&raw_aigis)
             .map_err(|e| AppError::invalid_argument(format!("Aigis 数据解析失败：{e}")))?;
         if session.session_id.trim().is_empty() {
@@ -739,8 +737,7 @@ impl AccountService {
 
         let response = Callback::geetest(html).await?;
         let aigis = format!("{};{}", session.session_id, BASE64.encode(response.as_bytes()));
-        crate::backend::core::events::emit(self.ctx.app(), "account:geetest_verified", json!({ "aigis": aigis }));
-        Ok(())
+        Ok(aigis)
     }
 
     pub(crate) async fn verify_game_record_geetest(

@@ -126,7 +126,7 @@ impl Shell{
             actions=actions.child(self.select("char-uid",&labels.iter().map(String::as_str).collect::<Vec<_>>(),accounts.iter().position(|a|a.is_active).unwrap_or(0),cx,
               move|s,i,_,cx|if !s.busy.contains("avatar-refresh"){s.switch_uid(uids[i].clone(),cx)}));
         }
-        actions=actions.child(p.button("manage-accounts","管理账号").on_click(act(cx,|s,_,cx|s.open_accounts(cx))))
+        actions=actions.child(p.button("manage-accounts","管理账号").on_click(act(cx,|s,w,cx|{s.open_accounts(cx);s.login.anchor=Some(w.mouse_position())})))
           .child(p.base("refresh-chars",true).child(spin(p.on_accent,busy)).child(if busy{"刷新中…"}else{"刷新角色数据"})
             .when(active.is_none()||busy,|b|b.opacity(0.4)).when(active.is_some()&&!busy,|b|b.on_click(act(cx,|s,_,cx|s.load_characters(true,cx)))));
         let mut subtitle=active.map(|a|format!("当前账号：{} ({} · {})",a.nickname,a.uid,daily::region(&a.region))).unwrap_or("未登录账号，请先选择或添加米哈游 / HoYoLAB 账号".into());

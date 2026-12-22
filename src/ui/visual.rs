@@ -14,6 +14,7 @@ impl Shell {
                 ("avatars",Page::Avatars,None),("weapons",Page::Weapons,None),("monsters",Page::Monsters,None),
                 ("settings",Page::Settings,None),("external",Page::Settings,Some(Dialog::External)),
                 ("launch",Page::Launch,None),("package",Page::Launch,Some(Dialog::Package)),("convert",Page::Launch,Some(Dialog::Convert)),("characters",Page::Characters,None),("account",Page::Home,Some(Dialog::Account)),
+                ("sms",Page::Home,Some(Dialog::Account)),("password",Page::Home,Some(Dialog::Account)),("cookie",Page::Home,Some(Dialog::Account)),("providers",Page::Home,Some(Dialog::Account)),
                 ("showcase",Page::Characters,None),("daily-data",Page::Daily,None),("role-menu",Page::Home,Some(Dialog::Account)),
             ];
             for (name,page,dialog) in cases{
@@ -22,6 +23,12 @@ impl Shell {
                     if matches!(name,"showcase"|"daily-data"|"role-menu"){sample_data(s)}else{s.load_page(page,cx)}s.next=None;s.page=page;s.page_since=Instant::now();s.dialog=None;s.prefs.pinned=false;s.nav.pin(false);
                     if name=="history"{s.gacha.tab=1}
                     if let Some(d)=dialog{s.open(d)}
+                    if dialog==Some(Dialog::Account){
+                        s.login.add=name!="role-menu";
+                        s.login.os=matches!(name,"password"|"providers");
+                        s.login.tab=match name{"sms"|"providers"=>1,"cookie"=>2,_=>0};
+                        s.login.message="离线预览，不请求登录二维码".into();
+                    }
                     cx.notify();
                 });
                 let _=cx.update(|w,cx|{w.refresh();w.draw(cx).clear(cx)});

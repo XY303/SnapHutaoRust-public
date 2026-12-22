@@ -70,7 +70,7 @@ impl Shell {
             .child(col(12.).min_h_0().px(px(21.)).py(px(18.)).id("modal-scroll").overflow_y_scroll().child(body))
             .child(row(8.).px(px(21.)).py(px(14.)).bg(p.inset).flex_none().justify_end().child(footer))
     }
-    pub(super) fn open_accounts(&mut self,_:&mut Context<Self>){self.open(Dialog::Account)}
+
     fn toasts(&mut self,w:&Window,cx:&Context<Self>)->Div{
         let t=self.toast_fade.sample(w);let p=self.paint;
         let mut layer=div().absolute();
@@ -115,7 +115,7 @@ impl Render for Shell {
             let fade=self.dialog_fade.sample(w);
             let dialog=self.popup(d,w,cx);
             shell=shell.child(center().absolute().inset_0().occlude().opacity(fade)
-                .child(div().absolute().inset_0().bg(rgba(0x05091299)).id("dismiss").on_click(act(cx,|s,_,_|s.close())))
+                .child(div().absolute().inset_0().bg(if d==Dialog::Account && !self.login.add{transparent_black()}else{rgba(0x05091299).into()}).id("dismiss").on_click(act(cx,|s,_,_|s.close())))
                 .child(dialog));
         }
         if let Some(menu)=&self.menu{shell=shell.child(menu.render(w,cx))}

@@ -181,7 +181,7 @@ impl Shell {
             .child(row(6.).child(row(8.).id("quick-login").flex_1().cursor_pointer().rounded(px(6.)).p(px(5.)).hover(move|b|b.bg(p.inset))
                 .child(picture("home/UI_AvatarIcon_Side_Hutao.png",28.).rounded_full())
                 .child(col(0.).flex_1().child(strong(account.map(|a|a.nickname.clone()).unwrap_or("未登录账号".into()),12.).truncate()).child(p.hint(account_text).truncate()))
-                .on_click(act(cx,|s,_,cx|s.open_accounts(cx))))
+                .on_click(act(cx,|s,w,cx|{s.open_accounts(cx);s.login.anchor=Some(w.mouse_position())})))
                 .child(p.icon("play-options","settings",36.).on_click(act(cx,|s,_,cx|s.go(Page::Launch,cx)))))
             .child(col(1.).id("play").cursor_pointer().items_center().justify_center().rounded(px(6.)).h(px(48.))
                 .bg(linear_gradient(112.,linear_color_stop(rgb(0xf9d77d),0.),linear_color_stop(rgb(0xe9b448),1.)))

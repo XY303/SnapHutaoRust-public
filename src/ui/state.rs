@@ -30,5 +30,5 @@ impl Preferences {
 
 #[derive(Clone,Copy,PartialEq,Debug)]
 pub enum Dialog {
-    External, Account, Refresh, Uigf, Path, Convert, Package, Risk, Disclaimer, Notify, Webhook, RemoveNote(usize), Announcement(usize), ClearCache,
+    External, Account, RemoveUser, Refresh, Uigf, Path, Convert, Package, Risk, Disclaimer, Notify, Webhook, RemoveNote(usize), Announcement(usize), ClearCache,
 }
