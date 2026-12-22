@@ -10,7 +10,7 @@ use crate::backend::core::AppResult;
 use super::model::{Announcement, AnnouncementKind, LauncherBackground, SignInStatus};
 use super::service::HomeService;
 
-/// 获取官方启动器（HoYoPlay）背景图列表。
+/// 获取国服米哈游启动器《原神》背景列表。
 #[tauri::command]
 pub async fn home_list_launcher_backgrounds(
     service: State<'_, HomeService>,
@@ -25,6 +25,15 @@ pub async fn home_fetch_background_data_url(
     url: String,
 ) -> AppResult<String> {
     service.fetch_background_data_url(url).await
+}
+
+/// 下载或复用已缓存的动态背景。
+#[tauri::command]
+pub async fn home_cache_background_video(
+    service: State<'_, HomeService>,
+    url: String,
+) -> AppResult<std::path::PathBuf> {
+    service.cache_background_video(&url).await
 }
 
 /// 获取公告列表，`kind` 为空时返回全部。

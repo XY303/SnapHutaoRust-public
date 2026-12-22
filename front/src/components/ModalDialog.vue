@@ -54,6 +54,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 <style scoped>
 .modal-close-btn {
   width: 28px;
+  min-width: 28px;
+  min-height: 28px;
   padding: 0;
 }
 </style>

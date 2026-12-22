@@ -55,6 +55,8 @@ struct Stat {
     property_type: u32,
     #[serde(alias = "final")]
     value: String,
+    #[serde(default)]
+    times: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -131,10 +133,18 @@ fn label(id: u32) -> String {
         .unwrap_or_else(|| format!("属性 {id}"))
 }
 impl Stat {
+    fn display_sub_property(self) -> PropertyValue {
+        PropertyValue {
+            times: self.times,
+            ..self.display()
+        }
+    }
+
     fn display(self) -> PropertyValue {
         PropertyValue {
             name: label(self.property_type),
             value: self.value,
+            times: None,
         }
     }
 }
@@ -296,7 +306,7 @@ impl Character {
                     rarity: r.rarity,
                     set_name: r.set.map(|set| set.name).unwrap_or_default(),
                     main_property: r.main_property.display(),
-                    sub_properties: subs.into_iter().map(Stat::display).collect(),
+                    sub_properties: subs.into_iter().map(Stat::display_sub_property).collect(),
                     score,
                 }
             })

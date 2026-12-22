@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { convertFileSrc } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   appState,
@@ -55,6 +56,31 @@ const sidebarExpanded = computed(() => sidebarPinned.value || sidebarHovered.val
 const activeBackground = computed(
   () => appState.launcherBackgrounds[appState.launcherBgIndex] || null
 );
+
+const backgroundVideoSrc = ref('');
+watch(() => activeBackground.value?.videoUrl, async (url, _, onCleanup) => {
+  backgroundVideoSrc.value = '';
+  if (!url) return;
+  if (!inTauri) {
+    backgroundVideoSrc.value = url;
+    return;
+  }
+
+  let current = true;
+  onCleanup(() => { current = false; });
+  try {
+    const path = await api.home.cacheBackgroundVideo(url);
+    if (current) backgroundVideoSrc.value = convertFileSrc(path);
+  } catch {
+    if (current) backgroundVideoSrc.value = url;
+  }
+}, { immediate: true });
+
+function onBackgroundVideoError(event) {
+  if (event.target.getAttribute('src') !== backgroundVideoSrc.value) return;
+  const remote = activeBackground.value?.videoUrl;
+  backgroundVideoSrc.value = remote && remote !== backgroundVideoSrc.value ? remote : '';
+}
 
 function toggleSidebarPin() {
   clearSidebarTimers();
@@ -163,8 +189,82 @@ onMounted(async () => {
   } catch (_) {}
 });
 
+let cleanupToolbarTouchDrag = null;
+let lastToolbarTap = null;
+
+function onToolbarPointerDown(event) {
+  if (!event.isPrimary || event.pointerType === 'mouse') return;
+  if (event.target?.closest?.('button, a, input, select, textarea, [role="button"]')) return;
+
+  if (cleanupToolbarTouchDrag) {
+    cleanupToolbarTouchDrag();
+    cleanupToolbarTouchDrag = null;
+  }
+
+  const pointerId = event.pointerId;
+  const startX = event.clientX;
+  const startY = event.clientY;
+  let dragStarted = false;
+
+  const detach = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    if (cleanupToolbarTouchDrag === detach) {
+      cleanupToolbarTouchDrag = null;
+    }
+  };
+
+  const onMove = (e) => {
+    if (e.pointerId !== pointerId) return;
+    if (Math.hypot(e.clientX - startX, e.clientY - startY) >= 6) {
+      dragStarted = true;
+      detach();
+      lastToolbarTap = null;
+      appWindow?.startDragging();
+    }
+  };
+
+  const onUp = (e) => {
+    if (e.pointerId !== pointerId) return;
+    detach();
+    if (dragStarted) return;
+    const now = Date.now();
+    if (
+      lastToolbarTap &&
+      now - lastToolbarTap.time <= 320 &&
+      Math.hypot(e.clientX - lastToolbarTap.x, e.clientY - lastToolbarTap.y) <= 24
+    ) {
+      lastToolbarTap = null;
+      toggleMaximizeWindow();
+    } else {
+      lastToolbarTap = { time: now, x: e.clientX, y: e.clientY };
+    }
+  };
+
+  const onCancel = (e) => {
+    if (e.pointerId !== pointerId) return;
+    detach();
+  };
+
+  cleanupToolbarTouchDrag = detach;
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
+}
+
+function onResizePointerDown(dir, event) {
+  if (!event.isPrimary) return;
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  startResize(dir);
+}
+
 onUnmounted(() => {
   clearSidebarTimers();
+  if (cleanupToolbarTouchDrag) {
+    cleanupToolbarTouchDrag();
+    cleanupToolbarTouchDrag = null;
+  }
   if (unlistenResize) unlistenResize();
 });
 
@@ -258,11 +358,11 @@ async function confirmOpenExternal() {
         v-for="dir in RESIZE_EDGES"
         :key="dir"
         :class="['resize-edge', dir.toLowerCase()]"
-        @mousedown.prevent="startResize(dir)"
+        @pointerdown.prevent="onResizePointerDown(dir, $event)"
       />
     </template>
 
-    <header class="toolbar" data-tauri-drag-region>
+    <header class="toolbar" data-tauri-drag-region @pointerdown="onToolbarPointerDown">
       <button
         type="button"
         :class="['toolbar-btn', { active: sidebarPinned }]"
@@ -332,14 +432,15 @@ async function confirmOpenExternal() {
         },
       ]"
     >
-      <!-- 全局官方启动器背景层：主页清晰展示，其他页面大幅模糊与减淡作氛围背景 -->
+      <!-- 全局米哈游启动器背景层：主页清晰展示，其他页面大幅模糊与减淡作氛围背景 -->
       <div :class="['home-bg-layer', { 'is-ambient': !isHome }]" aria-hidden="true">
         <Transition name="bg-fade">
           <video
-            v-if="activeBackground?.videoUrl"
-            :key="`v-${activeBackground.videoUrl}`"
+            v-if="backgroundVideoSrc"
+            :key="`v-${backgroundVideoSrc}`"
             class="home-bg-media loaded"
-            :src="activeBackground.videoUrl"
+            :src="backgroundVideoSrc"
+            @error="onBackgroundVideoError"
             :poster="activeBackground.backgroundUrl || undefined"
             autoplay
             loop
@@ -474,13 +575,17 @@ async function confirmOpenExternal() {
 
 <style scoped>
 .external-confirm-lead {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
+  max-width: 72ch;
+  line-height: var(--leading-body);
+  text-wrap: pretty;
 }
 
 .external-confirm-url {
   margin: 0;
   color: var(--text-muted);
+  overflow-wrap: break-word;
   word-break: break-all;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 </style>

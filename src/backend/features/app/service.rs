@@ -94,17 +94,20 @@ impl AppService {
     /// 统计图像与元数据缓存占用大小。
     pub async fn get_cache_stats(&self) -> AppResult<CacheStats> {
         let image_bytes = self.ctx.image_cache().total_size_bytes();
+        let videos = &self.ctx.paths().cache_dir.join(super::super::home::video::VIDEO_CACHE);
+        let video_bytes = dir_size_bytes(videos);
         let metadata_bytes = dir_size_bytes(&self.ctx.paths().metadata_dir);
         Ok(CacheStats {
             image_bytes,
             metadata_bytes,
-            total_bytes: image_bytes + metadata_bytes,
+            total_bytes: image_bytes + metadata_bytes + video_bytes,
         })
     }
 
     /// 清理所有本地图像缓存与元数据缓存（仅在用户手动触发时执行）。
     pub async fn clear_cache(&self) -> AppResult<CacheStats> {
         self.ctx.image_cache().clear()?;
+        super::super::home::video::clear(&self.ctx.paths().cache_dir).await?;
         let meta_dir = &self.ctx.paths().metadata_dir;
         for name in ["gacha_icons_v2.json", "gacha_meta_version.json"] {
             let path = meta_dir.join(name);

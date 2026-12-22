@@ -43,6 +43,20 @@ cargo tauri dev
 
 Tauri 会启动 Vite 并打开桌面窗口。若前端启动失败，请检查 5173 端口是否已被占用。若 Cargo 提示找不到 `download-api`，请确认 `SnapHutaoRust` 和 `download-api` 两个目录同级，且各自包含 `Cargo.toml`。
 
+### WebView2 调试
+
+以普通用户运行 `cargo tauri dev` 时，主窗口开放本机 CDP 端口 `127.0.0.1:9222`。
+打开 [调试目标列表](http://127.0.0.1:9222/json/list)，或将 `http://127.0.0.1:9222` 用作
+Playwright 的 `connectOverCDP` 地址。
+
+管理员模式默认关闭 CDP。需要调试提权功能时，将开关传给应用。已有启动提权配置可以保留，确认 UAC 后开关会随重启传入。
+
+```powershell
+cargo tauri dev -- -- --allow-elevated-cdp
+```
+
+调试口仅监听本机，且没有身份验证。开启前请确认本机运行的进程可信。管理员调试与普通调试使用独立的 WebView2 数据目录，且共用 9222 端口，请一次只运行一个调试实例。常规 Cargo 构建和发布版不会启用此开关。
+
 ## 测试与构建
 
 在主程序仓库根目录运行以下命令。
@@ -53,6 +67,8 @@ node --test "front/src/**/*.test.mjs"
 cargo test --locked
 cargo tauri build --no-bundle
 ```
+
+在 RustRover 或终端里直接使用 Cargo 构建 Release 时，保留默认特性，并先执行 `npm run build --prefix front`，再执行 `cargo build --locked --release`。带 `--no-default-features` 的 CDP 配置仅用于开发，复制到 Release 配置会导致编译失败。
 
 默认可执行文件位于 `target/release/snap-hutao-rust.exe`。[Tauri 配置](tauri.conf.json)已关闭安装包生成。
 

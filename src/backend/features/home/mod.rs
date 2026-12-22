@@ -3,8 +3,10 @@
 //! - 前端路由：`/`
 //! - C# 原版：`AnnouncementViewModel`
 
+mod background;
 pub mod commands;
 pub mod model;
 mod service;
+pub(crate) mod video;
 
 pub use service::HomeService;

@@ -56,6 +56,7 @@ pub fn invoke_handler() -> impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Syn
         // 主页
         home::commands::home_list_launcher_backgrounds,
         home::commands::home_fetch_background_data_url,
+        home::commands::home_cache_background_video,
         home::commands::home_list_announcements,
         home::commands::home_get_sign_in_status,
         home::commands::home_sign_in,

@@ -24,6 +24,9 @@ pub struct AvatarSummary {
 pub struct PropertyValue {
     pub name: String,
     pub value: String,
+    /// 战绩返回的副词条强化次数，缺失时不推算。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub times: Option<u32>,
 }
 
 /// 装备武器。

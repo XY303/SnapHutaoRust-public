@@ -156,3 +156,32 @@ fn legacy_snapshot_loads_and_refresh_persists_portrait() {
         PORTRAIT
     );
 }
+
+#[test]
+fn relic_sub_property_times_survive_snapshot_without_inference() {
+    let mut raw = sample();
+    raw["relics"][0]["sub_property_list"][0]["times"] = json!(3);
+    raw["relics"][0]["sub_property_list"][1]["times"] = json!(0);
+    raw["relics"][0]["sub_property_list"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"property_type": 5, "value": "19"}));
+    let details = assemble(&[10000046], vec![parse(raw)], &HashMap::new()).unwrap();
+    let db = Database::open(Path::new(":memory:")).unwrap();
+    db.with_connection(|c| {
+        c.execute_batch(
+            "INSERT INTO users(aid) VALUES ('1');
+             INSERT INTO game_accounts(uid,aid) VALUES ('100000001','1');",
+        )
+    })
+    .unwrap();
+    replace(&db, "100000001", &details).unwrap();
+    let stored = load_detail(&db, "100000001", 10000046).unwrap();
+    let subs = &stored.reliquaries[0].sub_properties;
+    assert_eq!(subs[0].times, Some(3));
+    assert_eq!(subs[1].times, Some(0));
+    assert_eq!(subs[2].times, None);
+    assert_eq!(json!(subs[0])["times"], 3);
+    assert_eq!(json!(subs[1])["times"], 0);
+    assert!(json!(subs[2]).get("times").is_none());
+}

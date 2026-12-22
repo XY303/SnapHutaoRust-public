@@ -675,21 +675,25 @@ async function onPackageCompleted(kind) {
 
 .island-warn-text {
   color: var(--danger);
-  line-height: 1.6;
+  max-width: 72ch;
+  line-height: var(--leading-body);
+  text-wrap: pretty;
 }
 
 .island-warn-sub {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 
 .launch-num-input {
-  width: 96px;
+  width: 6.857rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .launch-row-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 .convert-intro {
@@ -707,7 +711,7 @@ async function onPackageCompleted(kind) {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 13px;
+  font-size: var(--text-ui);
 }
 
 .convert-status-banner.error {
@@ -716,19 +720,19 @@ async function onPackageCompleted(kind) {
 }
 
 .convert-status-hint {
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
 }
 
 .convert-phases {
   margin-top: 6px;
-  max-height: 360px;
+  max-height: clamp(14rem, 48dvh, 30rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding-right: 4px;
+  padding-inline-end: 0.286rem;
 }
 
 .convert-phase-group {
@@ -739,18 +743,18 @@ async function onPackageCompleted(kind) {
 
 .convert-phase-header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 128px 64px;
+  grid-template-columns: minmax(0, 1fr) clamp(6rem, 18cqi, 9rem) 4.5rem;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .convert-phase-title {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--text-ui);
 }
 
 .convert-phase-progress-slot {
@@ -761,9 +765,9 @@ async function onPackageCompleted(kind) {
 
 .convert-phase-count {
   width: 100%;
-  text-align: right;
+  text-align: end;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -779,9 +783,9 @@ async function onPackageCompleted(kind) {
 
 .convert-item-list {
   list-style: none;
-  margin: 0 0 0 4px;
-  padding: 1px 0 1px 10px;
-  border-left: 1px solid var(--border-strong);
+  margin: 0 0 0 var(--space-1);
+  padding: 1px 0 1px 0.714rem;
+  border-inline-start: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -789,9 +793,9 @@ async function onPackageCompleted(kind) {
 
 .convert-item-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 128px 140px 56px;
+  grid-template-columns: minmax(0, 1fr) clamp(5.5rem, 16cqi, 9rem) clamp(6.5rem, 20cqi, 10rem) 4rem;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 2px 6px;
   border-radius: var(--radius-xs);
 }
@@ -804,19 +808,19 @@ async function onPackageCompleted(kind) {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   overflow: hidden;
 }
 
 .convert-item-op {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
 .convert-item-path {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -831,11 +835,11 @@ async function onPackageCompleted(kind) {
 
 .convert-item-detail {
   width: 100%;
-  text-align: right;
+  text-align: end;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -863,6 +867,36 @@ async function onPackageCompleted(kind) {
   }
   100% {
     transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-fill.indeterminate {
+    animation: none;
+    width: 100%;
+    opacity: 0.45;
+  }
+}
+
+@container (max-width: 560px) {
+  .convert-phase-header {
+    grid-template-columns: minmax(0, 1fr) 4.5rem;
+  }
+  .convert-phase-progress-slot {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+  .convert-item-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .convert-item-progress-slot {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+  .convert-item-detail {
+    text-align: start;
+    grid-column: 1 / -1;
+    order: 4;
   }
 }
 </style>

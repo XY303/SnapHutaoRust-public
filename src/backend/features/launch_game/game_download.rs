@@ -14,6 +14,7 @@ use std::time::Duration;
 use tempfile::{TempDir, TempPath};
 
 pub(super) const MAX_REQUESTS: usize = 8;
+const SEGMENT_THRESHOLD: u64 = 8 << 20;
 static SCHEDULER: OnceLock<Arc<Scheduler>> = OnceLock::new();
 
 pub(super) fn parallelism() -> usize {
@@ -79,7 +80,7 @@ impl GameClient {
                 respect_retry_after: true,
             },
             segmentation: Segmentation::Auto {
-                threshold_bytes: (8u64 << 20).try_into().unwrap(),
+                threshold_bytes: SEGMENT_THRESHOLD.try_into().unwrap(),
                 segment_bytes: (2u64 << 20).try_into().unwrap(),
             },
             progress_interval: Duration::from_millis(150),
@@ -116,7 +117,13 @@ impl GameClient {
                     headers: vec![],
                 }],
                 existing: ExistingFile::Fail,
-                resume: ResumePolicy::Never,
+                // Never 会跳过 Range 探测。小块由 Sophon 自行缓存，
+                // 大文件及未知长度资源允许下载器探测并安全分段。
+                resume: if size.is_some_and(|bytes| bytes < SEGMENT_THRESHOLD) {
+                    ResumePolicy::Never
+                } else {
+                    ResumePolicy::IfPossible
+                },
             }],
         };
         let task = self.engine.submit(request).await.map_err(failure)?;

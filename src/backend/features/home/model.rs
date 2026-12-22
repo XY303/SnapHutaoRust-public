@@ -56,7 +56,7 @@ pub struct SignInStatus {
     pub rewards: Vec<SignInReward>,
 }
 
-/// 官方启动器（HoYoPlay）主页背景项。
+/// 国服米哈游启动器《原神》背景项。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LauncherBackground {

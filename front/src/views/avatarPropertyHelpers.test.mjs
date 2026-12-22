@@ -10,6 +10,11 @@ import {
   filterAvatars,
   getAvailableElements,
   getRarityClass,
+  selectShowcaseProperties,
+  formatShortPropName,
+  formatUpgradeTimes,
+  getUpgradeTimesTier,
+  formatSubPropertyTitle,
 } from './avatarPropertyHelpers.js';
 
 test('getElementMeta normalizes English, Chinese and unknown elements', () => {
@@ -166,4 +171,91 @@ test('getRarityClass maps star ratings 1 through 5+', () => {
   assert.equal(getRarityClass(1), 'is-rarity-1');
   assert.equal(getRarityClass(0), 'is-rarity-1');
   assert.equal(getRarityClass(undefined), 'is-rarity-1');
+});
+
+test('selectShowcaseProperties filters zero healing stats and keeps positive or fallback damage bonus', () => {
+  const baseProps = [
+    { name: '生命值上限', value: '18059' },
+    { name: '攻击力', value: '2238' },
+    { name: '防御力', value: '982' },
+    { name: '元素精通', value: '44' },
+    { name: '暴击率', value: '43.1%' },
+    { name: '暴击伤害', value: '239.7%' },
+    { name: '治疗加成', value: '0.0%' },
+    { name: '受治疗加成', value: '0.0%' },
+    { name: '元素充能效率', value: '122.0%' },
+  ];
+
+  // All bonus stats 0 -> keeps first damage bonus fallback (8 items total)
+  const allZero = selectShowcaseProperties([
+    ...baseProps,
+    { name: '冰元素伤害加成', value: '0.0%' },
+  ]);
+  assert.equal(allZero.length, 8);
+  assert.equal(allZero.some((p) => p.name === '治疗加成'), false);
+  assert.equal(allZero.some((p) => p.name === '受治疗加成'), false);
+  assert.equal(allZero[7].name, '冰元素伤害加成');
+
+  // Positive elemental bonus -> keeps positive ones, drops 0.0% healing
+  const cryoBuild = selectShowcaseProperties([
+    ...baseProps,
+    { name: '冰元素伤害加成', value: '61.6%' },
+  ]);
+  assert.equal(cryoBuild.length, 8);
+  assert.equal(cryoBuild[7].value, '61.6%');
+
+  // Positive healing bonus -> kept
+  const healerBuild = selectShowcaseProperties([
+    { name: '生命值上限', value: '38000' },
+    { name: '治疗加成', value: '35.9%' },
+    { name: '受治疗加成', value: '0.0%' },
+    { name: '水元素伤害加成', value: '0.0%' },
+  ]);
+  assert.deepEqual(
+    healerBuild.map((p) => p.name),
+    ['生命值上限', '治疗加成'],
+  );
+});
+
+test('formatShortPropName compacts verbose artifact stat labels', () => {
+  assert.equal(formatShortPropName('生命值百分比'), '生命%');
+  assert.equal(formatShortPropName('攻击力百分比'), '攻击%');
+  assert.equal(formatShortPropName('防御力百分比'), '防御%');
+  assert.equal(formatShortPropName('元素充能效率'), '充能效率');
+  assert.equal(formatShortPropName('冰元素伤害加成'), '冰伤加成');
+  assert.equal(formatShortPropName('物理伤害加成'), '物伤加成');
+  assert.equal(formatShortPropName('暴击伤害'), '暴击伤害');
+  assert.equal(formatShortPropName(''), '');
+});
+
+test('formatUpgradeTimes, getUpgradeTimesTier and formatSubPropertyTitle handle times safely', () => {
+  assert.equal(formatUpgradeTimes(3), '+3');
+  assert.equal(formatUpgradeTimes(1), '+1');
+  assert.equal(formatUpgradeTimes(0), '+0');
+  assert.equal(formatUpgradeTimes(-1), '');
+  assert.equal(formatUpgradeTimes(null), '');
+  assert.equal(formatUpgradeTimes(undefined), '');
+  assert.equal(formatUpgradeTimes(1.5), '');
+
+  assert.equal(getUpgradeTimesTier(5), 'high');
+  assert.equal(getUpgradeTimesTier(4), 'high');
+  assert.equal(getUpgradeTimesTier(3), 'mid');
+  assert.equal(getUpgradeTimesTier(2), 'mid');
+  assert.equal(getUpgradeTimesTier(1), 'low');
+  assert.equal(getUpgradeTimesTier(0), 'zero');
+  assert.equal(getUpgradeTimesTier(-1), '');
+  assert.equal(getUpgradeTimesTier(undefined), '');
+
+  assert.equal(
+    formatSubPropertyTitle({ name: '暴击伤害', value: '28.8%', times: 3 }, true),
+    '暴击伤害（计分有效词条） · 强化 3 次',
+  );
+  assert.equal(
+    formatSubPropertyTitle({ name: '防御力', value: '39', times: 0 }, false),
+    '防御力 · 未强化',
+  );
+  assert.equal(
+    formatSubPropertyTitle({ name: '攻击力', value: '19' }, false),
+    '攻击力',
+  );
 });

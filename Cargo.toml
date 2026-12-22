@@ -11,10 +11,14 @@ path = "src/lib.rs"
 [build-dependencies]
 tauri-build = "2"
 
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [dependencies]
 download-api = { path = "../download-api" }
 # 运行时
-tauri = { version = "2", features = ["custom-protocol"] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-log = "2.10.2"
 log = "0.4.35"
 

@@ -9,10 +9,10 @@ import {
 } from '../stores/appStore.js';
 import { api } from '../api/index.js';
 import PageHeader from '../components/PageHeader.vue';
-import SegmentedControl from '../components/SegmentedControl.vue';
 import SearchBox from '../components/SearchBox.vue';
 import CachedImg from '../components/CachedImg.vue';
 import AppIcon from '../components/AppIcon.vue';
+import ElementIcon from '../components/ElementIcon.vue';
 import { resolveCachedImage } from '../utils/imageCache.js';
 import {
   getElementMeta,
@@ -24,6 +24,11 @@ import {
   filterAvatars,
   getAvailableElements,
   getRarityClass,
+  selectShowcaseProperties,
+  formatShortPropName,
+  formatUpgradeTimes,
+  getUpgradeTimesTier,
+  formatSubPropertyTitle,
 } from './avatarPropertyHelpers.js';
 
 const activeUid = computed(() => appState.activeGameUid || appState.gameAccounts[0]?.uid || '');
@@ -34,7 +39,6 @@ const activeAcc = computed(
 const avatars = ref([]);
 const selectedId = ref(null);
 const detail = ref(null);
-const detailTab = ref('stats');
 
 const searchQuery = ref('');
 const elementFilter = ref('all');
@@ -79,11 +83,12 @@ const activeHeroElement = computed(() =>
   selectedSummary.value ? getElementMeta(selectedSummary.value.element) : null,
 );
 
+const showcaseProperties = computed(() => selectShowcaseProperties(detail.value?.properties));
 const artifactSets = computed(() => summarizeArtifactSets(detail.value?.reliquaries));
 const refreshedLabel = computed(() => formatRefreshedAt(detail.value?.refreshedAt));
 
 const standingImageUrl = computed(() => {
-  const raw = detail.value?.image || detail.value?.summary?.image || '';
+  const raw = detail.value?.image || detail.value?.summary?.image || selectedSummary.value?.image || '';
   return typeof raw === 'string' ? raw.trim() : '';
 });
 
@@ -96,10 +101,10 @@ watch(
   standingImageUrl,
   async (url) => {
     const current = ++artSeq;
+    resolvedArtSrc.value = '';
     artLoaded.value = false;
     artFailed.value = false;
     if (!url) {
-      resolvedArtSrc.value = '';
       return;
     }
     if (!/^https?:\/\//i.test(url)) {
@@ -114,7 +119,9 @@ watch(
   { immediate: true },
 );
 
-const hasStandingArt = computed(() => Boolean(resolvedArtSrc.value) && !artFailed.value);
+const hasStandingArt = computed(
+  () => (Boolean(standingImageUrl.value) || loadingList.value || loadingDetail.value) && !artFailed.value,
+);
 
 const headerSubtitle = computed(() => {
   if (!activeAcc.value) {
@@ -371,11 +378,11 @@ function clearFilters() {
               :aria-pressed="elementFilter === opt.value"
               @click="elementFilter = opt.value"
             >
-              <span
-                v-if="opt.colorVar"
-                class="ap-elem-dot"
-                :style="{ backgroundColor: opt.colorVar }"
-                aria-hidden="true"
+              <ElementIcon
+                v-if="opt.value !== 'all'"
+                :element="opt.value"
+                :size="12"
+                :style="{ color: opt.colorVar }"
               />
               <span>{{ opt.label }}</span>
             </button>
@@ -417,25 +424,36 @@ function clearFilters() {
                 <span class="ap-roster-cons">{{ r.constellation }}命</span>
               </div>
               <small class="ap-roster-sub">
-                <span
-                  class="ap-elem-dot"
-                  :style="{ backgroundColor: getElementMeta(r.element).colorVar }"
-                  aria-hidden="true"
-                />
-                <span>Lv.{{ r.level }} · {{ getElementMeta(r.element).label }}元素 · 好感 {{ r.fetter }}</span>
+                <span>Lv.{{ r.level }}</span>
+                <span aria-hidden="true">·</span>
+                <span class="ap-roster-elem">
+                  <ElementIcon
+                    :element="r.element"
+                    :size="12"
+                    :style="{ color: getElementMeta(r.element).colorVar }"
+                  />
+                  <span>{{ getElementMeta(r.element).label }}元素</span>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>好感 {{ r.fetter }}</span>
               </small>
             </div>
           </button>
         </div>
       </aside>
 
-      <!-- 右侧角色详情 -->
+      <!-- 右侧角色展柜 -->
       <section
         :class="['card', 'ap-detail-card', { 'shimmer-loading': refreshing || loadingDetail }]"
+        :style="{ '--ap-elem-color': activeHeroElement?.colorVar || 'var(--accent)' }"
         :aria-busy="refreshing || loadingDetail"
       >
+        <!-- 右上无遮挡低透明度立绘层 -->
         <div v-if="hasStandingArt" class="ap-ambient-art" aria-hidden="true">
+          <div class="ap-ambient-glow" />
           <img
+            v-if="resolvedArtSrc"
+            :key="resolvedArtSrc"
             :src="resolvedArtSrc"
             alt=""
             :class="['ap-ambient-art-img', { loaded: artLoaded }]"
@@ -443,56 +461,6 @@ function clearFilters() {
             @error="artFailed = true"
           />
         </div>
-
-        <header v-if="selectedSummary" class="ap-hero-head">
-          <div class="ap-hero-main">
-            <CachedImg
-              :src="selectedSummary.icon"
-              :alt="selectedSummary.name"
-              :placeholder="(selectedSummary.name || '?').slice(0, 1)"
-              :class="[
-                'ap-hero-avatar',
-                'content-image',
-                getRarityClass(selectedSummary.rarity),
-              ]"
-            />
-            <div class="ap-hero-meta">
-              <div class="ap-hero-title-row">
-                <h2 class="page-header-title ap-hero-name">{{ selectedSummary.name }}</h2>
-                <span :class="['badge', selectedSummary.rarity >= 5 ? 'badge-5' : 'badge-4']">
-                  {{ selectedSummary.rarity }}★
-                </span>
-                <span v-if="activeHeroElement" class="badge ap-elem-badge">
-                  <span
-                    class="ap-elem-dot"
-                    :style="{ backgroundColor: activeHeroElement.colorVar }"
-                    aria-hidden="true"
-                  />
-                  <span>{{ activeHeroElement.label }}元素</span>
-                </span>
-              </div>
-              <div class="ap-hero-sub">
-                <span>Lv.{{ selectedSummary.level }}</span>
-                <span aria-hidden="true">·</span>
-                <span>{{ selectedSummary.constellation }} 命</span>
-                <span aria-hidden="true">·</span>
-                <span>好感 {{ selectedSummary.fetter }}</span>
-                <template v-if="refreshedLabel">
-                  <span aria-hidden="true">·</span>
-                  <span>{{ refreshedLabel }} 更新</span>
-                </template>
-              </div>
-            </div>
-          </div>
-
-          <SegmentedControl
-            v-model="detailTab"
-            :options="[
-              { value: 'stats', label: '面板属性' },
-              { value: 'artifacts', label: '圣遗物评分' },
-            ]"
-          />
-        </header>
 
         <div v-if="detailError" class="inset ap-error-box" role="alert">
           <div class="ap-error-text">
@@ -508,118 +476,160 @@ function clearFilters() {
           </button>
         </div>
 
-        <div v-else-if="detail" class="ap-detail-body">
-          <!-- 面板属性页签 -->
-          <div v-if="detailTab === 'stats'" class="ap-stats-body">
-            <div class="ap-equip-grid">
-              <!-- 武器 -->
-              <div class="inset ap-subcard">
-                <small class="ap-section-label">装备武器</small>
-                <div v-if="detail.weapon" class="ap-weapon-row">
-                  <CachedImg
-                    :src="detail.weapon.icon"
-                    :alt="detail.weapon.name"
-                    :placeholder="(detail.weapon.name || '武').slice(0, 1)"
-                    class="ap-weapon-icon content-image"
-                  />
-                  <div class="ap-weapon-info">
-                    <strong class="ap-weapon-name" :title="detail.weapon.name">{{ detail.weapon.name }}</strong>
-                    <div class="ap-weapon-meta">
-                      <span>Lv.{{ detail.weapon.level }}</span>
-                      <span class="badge badge-accent">精炼 {{ detail.weapon.refinement }} 阶</span>
-                    </div>
-                  </div>
-                </div>
-                <small v-else class="ap-muted-note">未装备武器</small>
-              </div>
-
-              <!-- 战斗天赋 -->
-              <div class="inset ap-subcard">
-                <small class="ap-section-label">战斗天赋</small>
-                <div v-if="detail.skills?.length" class="ap-skills-row">
-                  <div
-                    v-for="(skill, idx) in detail.skills"
-                    :key="skill.id || idx"
-                    class="ap-skill-item"
-                    :title="skill.name"
-                  >
-                    <CachedImg
-                      :src="skill.icon"
-                      :alt="skill.name"
-                      :placeholder="String(idx + 1)"
-                      class="ap-skill-icon content-image"
-                    />
-                    <span class="ap-skill-name" :title="skill.name">{{ skill.name || `天赋 ${idx + 1}` }}</span>
-                    <strong class="ap-skill-lv">Lv.{{ skill.level }}</strong>
-                  </div>
-                </div>
-                <small v-else class="ap-muted-note">暂无天赋数据</small>
-              </div>
-            </div>
-
-            <div v-if="detail.properties?.length" class="ap-prop-grid">
-              <div
-                v-for="prop in detail.properties"
-                :key="prop.name"
-                class="inset ap-prop-item"
-              >
-                <small class="ap-prop-name" :title="prop.name">{{ prop.name }}</small>
-                <strong class="ap-prop-val">{{ prop.value }}</strong>
-              </div>
-            </div>
-            <div v-else class="inset ap-empty-inline">暂无面板属性数据</div>
-          </div>
-
-          <!-- 圣遗物评分页签（3x2 便当格） -->
-          <div v-else class="ap-artifacts-body">
-            <div v-if="detail.reliquaries?.length" class="ap-relic-bento">
-              <!-- Tile 1：评分概览与套装 -->
-              <div class="inset ap-relic-summary-tile">
-                <div class="ap-summary-score-block">
-                  <small class="ap-section-label">圣遗物总评分</small>
-                  <div class="ap-summary-score-row">
-                    <strong class="ap-total-score-num">
-                      {{ formatScore(detail.totalScore) || '--' }}
-                    </strong>
-                    <span v-if="formatScore(detail.totalScore)" class="ap-total-score-unit">分</span>
-                  </div>
-                </div>
-
-                <div class="ap-summary-group">
-                  <small class="ap-section-label">生效套装</small>
-                  <div class="ap-set-badges">
-                    <template v-if="artifactSets.length">
-                      <span
-                        v-for="s in artifactSets"
-                        :key="s.name"
-                        class="badge badge-accent"
-                        :title="`${s.name} ${s.count}件套`"
-                      >
-                        {{ s.name }} ×{{ s.count }}
-                      </span>
-                    </template>
-                    <span v-else class="badge">散件搭配</span>
-                  </div>
-                </div>
-
-                <div class="ap-summary-group">
-                  <small class="ap-section-label">推荐计分副词条</small>
-                  <div v-if="detail.recommendedSubProperties?.length" class="ap-rec-props">
-                    <span
-                      v-for="rec in detail.recommendedSubProperties"
-                      :key="rec"
-                      class="ap-rec-chip"
-                    >
-                      {{ rec }}
+        <div v-else class="ap-showcase-scroll">
+          <!-- 上半区：角色身份 + 武器天赋 + 核心面板（让出右侧立绘空间） -->
+          <div class="ap-upper-stage">
+            <div :class="['ap-info-column', { 'has-art': hasStandingArt }]">
+              <header v-if="selectedSummary" class="ap-hero-head">
+                <CachedImg
+                  :src="selectedSummary.icon"
+                  :alt="selectedSummary.name"
+                  :placeholder="(selectedSummary.name || '?').slice(0, 1)"
+                  :class="[
+                    'ap-hero-avatar',
+                    'content-image',
+                    getRarityClass(selectedSummary.rarity),
+                  ]"
+                />
+                <div class="ap-hero-meta">
+                  <div class="ap-hero-title-row">
+                    <h2 class="page-header-title ap-hero-name">{{ selectedSummary.name }}</h2>
+                    <span :class="['badge', selectedSummary.rarity >= 5 ? 'badge-5' : 'badge-4']">
+                      {{ selectedSummary.rarity }}★
+                    </span>
+                    <span v-if="activeHeroElement" class="badge ap-elem-badge">
+                      <ElementIcon
+                        :element="activeHeroElement.key"
+                        :size="13"
+                        :style="{ color: activeHeroElement.colorVar }"
+                      />
+                      <span>{{ activeHeroElement.label }}元素</span>
                     </span>
                   </div>
-                  <small v-else class="ap-muted-note">
-                    官方未返回推荐副词条，暂无法计算评分
-                  </small>
+                  <div class="ap-hero-sub">
+                    <span>Lv.{{ selectedSummary.level }}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{{ selectedSummary.constellation }} 命</span>
+                    <span aria-hidden="true">·</span>
+                    <span>好感 {{ selectedSummary.fetter }}</span>
+                    <template v-if="refreshedLabel">
+                      <span aria-hidden="true">·</span>
+                      <span>{{ refreshedLabel }} 更新</span>
+                    </template>
+                  </div>
                 </div>
+              </header>
+
+              <template v-if="detail">
+                <div class="ap-equip-strip">
+                  <!-- 武器 -->
+                  <div class="inset ap-subcard">
+                    <small class="ap-section-label">装备武器</small>
+                    <div v-if="detail.weapon" class="ap-weapon-row">
+                      <CachedImg
+                        :src="detail.weapon.icon"
+                        :alt="detail.weapon.name"
+                        :placeholder="(detail.weapon.name || '武').slice(0, 1)"
+                        class="ap-weapon-icon content-image"
+                      />
+                      <div class="ap-weapon-info">
+                        <strong class="ap-weapon-name" :title="detail.weapon.name">{{ detail.weapon.name }}</strong>
+                        <div class="ap-weapon-meta">
+                          <span>Lv.{{ detail.weapon.level }}</span>
+                          <span class="badge badge-accent ap-refine-badge">精炼 {{ detail.weapon.refinement }} 阶</span>
+                        </div>
+                      </div>
+                    </div>
+                    <small v-else class="ap-muted-note">未装备武器</small>
+                  </div>
+
+                  <!-- 战斗天赋 -->
+                  <div class="inset ap-subcard">
+                    <small class="ap-section-label">战斗天赋</small>
+                    <div v-if="detail.skills?.length" class="ap-skills-row">
+                      <div
+                        v-for="(skill, idx) in detail.skills"
+                        :key="skill.id || idx"
+                        class="ap-skill-item"
+                        :title="skill.name"
+                      >
+                        <CachedImg
+                          :src="skill.icon"
+                          :alt="skill.name"
+                          :placeholder="String(idx + 1)"
+                          class="ap-skill-icon content-image"
+                        />
+                        <span class="ap-skill-name" :title="skill.name">{{ skill.name || `天赋 ${idx + 1}` }}</span>
+                        <strong class="ap-skill-lv">Lv.{{ skill.level }}</strong>
+                      </div>
+                    </div>
+                    <small v-else class="ap-muted-note">暂无天赋数据</small>
+                  </div>
+                </div>
+
+                <div
+                  v-if="showcaseProperties.length"
+                  :class="['ap-prop-grid', { 'no-art': !hasStandingArt }]"
+                >
+                  <div
+                    v-for="prop in showcaseProperties"
+                    :key="prop.name"
+                    class="inset ap-prop-item"
+                  >
+                    <small class="ap-prop-name" :title="prop.name">{{ formatShortPropName(prop.name) }}</small>
+                    <strong class="ap-prop-val">{{ prop.value }}</strong>
+                  </div>
+                </div>
+                <div v-else class="inset ap-empty-inline">暂无面板属性数据</div>
+              </template>
+            </div>
+          </div>
+
+          <!-- 下半区：圣遗物一图流展柜（套装汇总 + 5件套横排） -->
+          <div v-if="detail" class="ap-relic-zone">
+            <div class="ap-relic-bar">
+              <div class="ap-relic-bar-left">
+                <small class="ap-section-label">圣遗物搭配</small>
+                <div class="ap-set-badges">
+                  <template v-if="artifactSets.length">
+                    <span
+                      v-for="s in artifactSets"
+                      :key="s.name"
+                      class="badge badge-accent"
+                      :title="`${s.name} ${s.count}件套`"
+                    >
+                      {{ s.name }} ×{{ s.count }}
+                    </span>
+                  </template>
+                  <span v-else class="badge">散件搭配</span>
+                </div>
+                <div v-if="detail.recommendedSubProperties?.length" class="ap-rec-props">
+                  <small class="ap-rec-label">推荐：</small>
+                  <span
+                    v-for="rec in detail.recommendedSubProperties"
+                    :key="rec"
+                    class="ap-rec-chip"
+                    :title="rec"
+                  >
+                    {{ formatShortPropName(rec) }}
+                  </span>
+                </div>
+                <small
+                  v-else-if="detail.reliquaries?.length && detail.totalScore == null"
+                  class="ap-muted-note"
+                >
+                  未返回推荐副词条，暂不计分
+                </small>
               </div>
 
-              <!-- Tiles 2~6：5 件圣遗物 -->
+              <div v-if="formatScore(detail.totalScore)" class="ap-total-score-pill">
+                <small>总评分</small>
+                <strong class="ap-total-score-num">{{ formatScore(detail.totalScore) }}</strong>
+                <span>分</span>
+              </div>
+            </div>
+
+            <div v-if="detail.reliquaries?.length" class="ap-relic-strip">
               <div
                 v-for="relic in detail.reliquaries"
                 :key="relic.id || relic.position"
@@ -638,27 +648,31 @@ function clearFilters() {
                   />
                   <div class="ap-relic-title-wrap">
                     <div class="ap-relic-title-row">
-                      <strong class="ap-relic-name" :title="relic.name">{{ relic.name }}</strong>
+                      <strong
+                        class="ap-relic-name"
+                        :title="relic.setName ? `${relic.name}（${relic.setName}）` : relic.name"
+                      >
+                        {{ relic.name }}
+                      </strong>
                       <span
                         v-if="formatScore(relic.score)"
                         class="badge badge-5 ap-relic-score"
                       >
-                        {{ formatScore(relic.score) }} 分
+                        {{ formatScore(relic.score) }}
                       </span>
                     </div>
                     <div class="ap-relic-meta">
-                      <span class="badge ap-pos-badge">{{ getPositionName(relic.position, relic.positionName) }}</span>
                       <span>+{{ relic.level }}</span>
-                      <span>{{ relic.rarity }}★</span>
-                      <span v-if="relic.setName" class="ap-relic-set" :title="relic.setName">
-                        · {{ relic.setName }}
-                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span class="ap-relic-pos">{{ getPositionName(relic.position, relic.positionName) }}</span>
                     </div>
                   </div>
                 </div>
 
                 <div class="ap-relic-main">
-                  <span class="ap-relic-main-name" :title="relic.mainProperty?.name">{{ relic.mainProperty?.name }}</span>
+                  <span class="ap-relic-main-name" :title="relic.mainProperty?.name">
+                    {{ formatShortPropName(relic.mainProperty?.name) }}
+                  </span>
                   <strong class="ap-relic-main-val">{{ relic.mainProperty?.value }}</strong>
                 </div>
 
@@ -676,7 +690,16 @@ function clearFilters() {
                         ),
                       },
                     ]"
-                    :title="isSubPropertyHighlighted(sub.name, detail.recommendedSubProperties, detail.summary.id) ? `${sub.name}（计分有效词条）` : sub.name"
+                    :title="
+                      formatSubPropertyTitle(
+                        sub,
+                        isSubPropertyHighlighted(
+                          sub.name,
+                          detail.recommendedSubProperties,
+                          detail.summary.id,
+                        ),
+                      )
+                    "
                   >
                     <span class="ap-relic-sub-label">
                       <span
@@ -684,9 +707,17 @@ function clearFilters() {
                         class="ap-sub-dot"
                         aria-hidden="true"
                       />
-                      <span class="ap-relic-sub-name">{{ sub.name }}</span>
+                      <span class="ap-relic-sub-name">{{ formatShortPropName(sub.name) }}</span>
                     </span>
-                    <strong class="ap-relic-sub-val">{{ sub.value }}</strong>
+                    <span class="ap-relic-sub-right">
+                      <strong class="ap-relic-sub-val">{{ sub.value }}</strong>
+                      <span
+                        v-if="formatUpgradeTimes(sub.times)"
+                        :class="['ap-sub-times', `is-${getUpgradeTimesTier(sub.times)}`]"
+                      >
+                        {{ formatUpgradeTimes(sub.times) }}
+                      </span>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -703,8 +734,9 @@ function clearFilters() {
 .ap-page {
   height: 100%;
   min-height: 0;
+  max-width: clamp(72rem, 96cqi, 120rem);
   overflow: hidden;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .ap-empty-state {
@@ -716,10 +748,19 @@ function clearFilters() {
 .ap-layout {
   flex: 1;
   min-height: 0;
-  grid-template-columns: 276px minmax(0, 1fr);
+  grid-template-columns: clamp(15.5rem, 23cqi, 21.5rem) minmax(0, 1fr);
   grid-template-rows: minmax(0, 100%);
-  gap: 14px;
+  gap: var(--space-3);
   align-items: stretch;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ap-layout {
+    transition:
+      grid-template-columns var(--dur-layout) var(--ease-layout),
+      grid-template-rows var(--dur-layout) var(--ease-layout),
+      gap var(--dur-layout) var(--ease-layout);
+  }
 }
 
 .ap-roster-card {
@@ -742,15 +783,16 @@ function clearFilters() {
 .ap-element-filters {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
 .ap-filter-chip {
-  height: 24px;
-  padding-block: 0;
-  padding-inline: 9px;
-  font-size: 11px;
+  min-height: 1.714rem;
+  height: auto;
+  padding-block: 0.143rem;
+  padding-inline: 0.571rem;
+  font-size: var(--text-xs);
 }
 
 .ap-filter-chip:focus-visible,
@@ -759,11 +801,10 @@ function clearFilters() {
   outline-offset: 2px;
 }
 
-.ap-elem-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
+.ap-roster-elem {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 .ap-roster-scroll {
@@ -776,6 +817,8 @@ function clearFilters() {
 
 .ap-roster-item {
   width: 100%;
+  padding-block: 7px;
+  padding-inline: 9px;
   text-align: start;
 }
 
@@ -793,15 +836,17 @@ function clearFilters() {
 }
 
 .ap-roster-avatar {
-  width: 38px;
-  height: 38px;
+  width: 2.571rem;
+  height: 2.571rem;
   border-radius: var(--radius-xs);
   object-fit: cover;
   flex-shrink: 0;
+  outline: 1px solid var(--image-outline);
+  outline-offset: -1px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: var(--text-ui);
   font-weight: 600;
   background: var(--bg-elevated);
 }
@@ -863,12 +908,12 @@ function clearFilters() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--text-ui);
 }
 
 .ap-roster-cons {
   flex-shrink: 0;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--accent-text);
   font-variant-numeric: tabular-nums;
@@ -878,7 +923,7 @@ function clearFilters() {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.35;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -887,48 +932,77 @@ function clearFilters() {
   font-variant-numeric: tabular-nums;
 }
 
+/* 右侧角色展柜 */
 .ap-detail-card {
   position: relative;
   height: 100%;
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  padding: clamp(0.857rem, 1.4cqi, 1.35rem);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   container-type: inline-size;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ap-detail-card {
+    transition:
+      padding var(--dur-layout) var(--ease-layout),
+      gap var(--dur-layout) var(--ease-layout);
+  }
 }
 
 .ap-ambient-art {
   position: absolute;
-  top: -10px;
-  inset-inline-end: -20px;
-  bottom: -10px;
-  width: min(56%, 440px);
+  top: -6px;
+  inset-inline-end: -14px;
+  width: clamp(18rem, 46%, 36rem);
+  height: 76%;
   pointer-events: none;
   z-index: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: flex-end;
   mask-image: radial-gradient(
-    ellipse 92% 94% at 76% 48%,
-    rgba(0, 0, 0, 0.98) 28%,
-    rgba(0, 0, 0, 0.56) 64%,
+    ellipse 94% 92% at 68% 42%,
+    rgba(0, 0, 0, 0.98) 32%,
+    rgba(0, 0, 0, 0.62) 66%,
     transparent 100%
   );
   -webkit-mask-image: radial-gradient(
-    ellipse 92% 94% at 76% 48%,
-    rgba(0, 0, 0, 0.98) 28%,
-    rgba(0, 0, 0, 0.56) 64%,
+    ellipse 94% 92% at 68% 42%,
+    rgba(0, 0, 0, 0.98) 32%,
+    rgba(0, 0, 0, 0.62) 66%,
     transparent 100%
   );
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .ap-ambient-art {
+    transition:
+      width var(--dur-layout) var(--ease-layout),
+      height var(--dur-layout) var(--ease-layout);
+  }
+}
+
+.ap-ambient-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 65% 38%,
+    color-mix(in srgb, var(--ap-elem-color, var(--accent)) 22%, transparent) 0%,
+    transparent 68%
+  );
+}
+
 .ap-ambient-art-img {
-  height: 112%;
+  position: relative;
   width: 100%;
+  height: 100%;
   object-fit: contain;
-  object-position: right center;
+  object-position: right top;
   opacity: 0;
   filter: saturate(1.06);
   transition-property: opacity;
@@ -937,78 +1011,11 @@ function clearFilters() {
 }
 
 .ap-ambient-art-img.loaded {
-  opacity: 0.16;
+  opacity: 0.46;
 }
 
 :root[data-theme="light"] .ap-ambient-art-img.loaded {
-  opacity: 0.11;
-}
-
-.ap-hero-head {
-  flex: none;
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.ap-hero-main {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.ap-hero-avatar {
-  width: 52px;
-  height: 52px;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  font-weight: 700;
-  background: var(--bg-elevated);
-}
-
-.ap-hero-meta {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.ap-hero-title-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.ap-hero-name {
-  line-height: 1.25;
-}
-
-.ap-elem-badge {
-  background: var(--bg-inset);
-  color: var(--text-primary);
-  border: 1px solid var(--border-subtle);
-}
-
-.ap-hero-sub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
+  opacity: 0.38;
 }
 
 .ap-error-box {
@@ -1032,7 +1039,7 @@ function clearFilters() {
   font-size: 13px;
 }
 
-.ap-detail-body {
+.ap-showcase-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1042,53 +1049,139 @@ function clearFilters() {
   user-select: text;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.ap-stats-body {
+.ap-upper-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+}
+
+.ap-info-column {
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-}
-
-.ap-equip-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
-.ap-subcard {
-  padding-block: 9px;
-  padding-inline: 12px;
+.ap-info-column.has-art {
+  width: clamp(26rem, 58%, 42rem);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ap-info-column {
+    transition:
+      width var(--dur-layout) var(--ease-layout),
+      gap var(--dur-layout) var(--ease-layout);
+  }
+}
+
+.ap-hero-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.ap-hero-avatar {
+  width: 3.571rem;
+  height: 3.571rem;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+  flex-shrink: 0;
+  outline: 1px solid var(--image-outline);
+  outline-offset: -1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  background: var(--bg-elevated);
+}
+
+.ap-hero-meta {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 3px;
+}
+
+.ap-hero-title-row {
+  display: flex;
+  align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ap-hero-name {
+  line-height: 1.2;
+}
+
+.ap-elem-badge {
+  background: var(--bg-inset);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+}
+
+.ap-hero-sub {
+  display: flex;
+  align-items: center;
+  gap: 0.429rem;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-equip-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: var(--space-2);
+}
+
+.ap-subcard {
+  padding-block: 0.5rem;
+  padding-inline: 0.714rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
   min-width: 0;
 }
 
 .ap-section-label {
-  font-size: 11px;
-  line-height: 1.3;
+  font-size: var(--text-xs);
+  line-height: 1.25;
   color: var(--text-muted);
   font-weight: 600;
+  flex-shrink: 0;
 }
 
 .ap-weapon-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .ap-weapon-icon {
-  width: 40px;
-  height: 40px;
+  width: 2.571rem;
+  height: 2.571rem;
   border-radius: var(--radius-xs);
   object-fit: cover;
   flex-shrink: 0;
+  outline: 1px solid var(--image-outline);
+  outline-offset: -1px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: var(--text-ui);
   font-weight: 600;
   background: var(--bg-elevated);
 }
@@ -1098,12 +1191,12 @@ function clearFilters() {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .ap-weapon-name {
-  font-size: 13px;
-  line-height: 1.3;
+  font-size: var(--text-sm);
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1112,16 +1205,22 @@ function clearFilters() {
 .ap-weapon-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: 0.429rem;
+  font-size: var(--text-xs);
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+}
+
+.ap-refine-badge {
+  padding-block: 1px;
+  padding-inline: 0.429rem;
+  font-size: var(--text-2xs);
 }
 
 .ap-skills-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 0.429rem;
 }
 
 .ap-skill-item {
@@ -1134,23 +1233,23 @@ function clearFilters() {
 }
 
 .ap-skill-icon {
-  width: 28px;
-  height: 28px;
+  width: 1.857rem;
+  height: 1.857rem;
   border-radius: 50%;
   object-fit: cover;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
   background: var(--bg-elevated);
 }
 
 .ap-skill-name {
   width: 100%;
-  font-size: 11px;
-  line-height: 1.3;
+  font-size: var(--text-2xs);
+  line-height: 1.25;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -1158,29 +1257,33 @@ function clearFilters() {
 }
 
 .ap-skill-lv {
-  font-size: 12px;
-  line-height: 1.25;
+  font-size: var(--text-xs);
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
 .ap-prop-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.429rem;
+}
+
+.ap-prop-grid.no-art {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .ap-prop-item {
   min-width: 0;
-  padding-block: 8px;
-  padding-inline: 11px;
+  padding-block: 0.357rem;
+  padding-inline: 0.714rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 0.429rem;
 }
 
 .ap-prop-name {
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.35;
   color: var(--text-secondary);
   white-space: nowrap;
@@ -1190,71 +1293,34 @@ function clearFilters() {
 }
 
 .ap-prop-val {
-  font-size: 13px;
+  font-size: var(--text-ui);
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
-.ap-artifacts-body {
-  flex: 1;
-  min-height: 0;
+/* 下半区：圣遗物一图流 */
+.ap-relic-zone {
+  flex: none;
   display: flex;
   flex-direction: column;
-}
-
-.ap-relic-bento {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.ap-relic-summary-tile {
-  min-width: 0;
-  min-height: 0;
-  padding-block: 10px;
-  padding-inline: 12px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
   gap: 8px;
-  overflow: hidden;
 }
 
-.ap-summary-score-block {
+.ap-relic-bar {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
-.ap-summary-score-row {
+.ap-relic-bar-left {
   display: flex;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.ap-total-score-num {
-  font-size: 22px;
-  line-height: 1.15;
-  font-weight: 700;
-  color: var(--rarity-5);
-  font-variant-numeric: tabular-nums;
-}
-
-.ap-total-score-unit {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.ap-summary-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   min-width: 0;
 }
 
@@ -1268,50 +1334,82 @@ function clearFilters() {
 .ap-rec-props {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: wrap;
+}
+
+.ap-rec-label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 
 .ap-rec-chip {
   padding-block: 1px;
-  padding-inline: 7px;
+  padding-inline: 0.5rem;
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
   color: var(--accent-text);
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: var(--text-xs);
+  line-height: 1.4;
   font-weight: 500;
   white-space: nowrap;
 }
 
+.ap-total-score-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding-block: 2px;
+  padding-inline: 0.714rem;
+  border-radius: var(--radius-pill);
+  background: var(--rarity-5-bg);
+  color: var(--rarity-5);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-total-score-num {
+  font-size: var(--text-md);
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+.ap-relic-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
 .ap-relic-card {
   min-width: 0;
-  min-height: 0;
-  padding-block: 9px;
-  padding-inline: 11px;
+  padding-block: var(--space-2);
+  padding-inline: 0.643rem;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 0.429rem;
 }
 
 .ap-relic-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.5rem;
   min-width: 0;
 }
 
 .ap-relic-icon {
-  width: 32px;
-  height: 32px;
+  width: 2rem;
+  height: 2rem;
   border-radius: var(--radius-xs);
   object-fit: cover;
   flex-shrink: 0;
+  outline: 1px solid var(--image-outline);
+  outline-offset: -1px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   background: var(--bg-elevated);
 }
@@ -1321,14 +1419,14 @@ function clearFilters() {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .ap-relic-title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
 }
 
 .ap-relic-name {
@@ -1336,55 +1434,49 @@ function clearFilters() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  line-height: 1.3;
+  font-size: 0.821rem;
+  line-height: 1.25;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .ap-relic-score {
   flex-shrink: 0;
-  padding-block: 1px;
-  padding-inline: 6px;
-  font-size: 10px;
+  padding-block: 0;
+  padding-inline: 5px;
+  font-size: var(--text-2xs);
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
 
 .ap-relic-meta {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--text-secondary);
+  gap: 4px;
+  font-size: var(--text-2xs);
+  line-height: 1.25;
+  color: var(--text-muted);
   min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 
-.ap-pos-badge {
-  padding-block: 1px;
-  padding-inline: 6px;
-  font-size: 10px;
-  flex-shrink: 0;
-}
-
-.ap-relic-set {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.ap-relic-pos {
+  font-weight: 500;
+  color: var(--text-secondary);
   white-space: nowrap;
-  color: var(--text-muted);
 }
 
 .ap-relic-main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-block: 4px;
-  padding-inline: 8px;
+  gap: 6px;
+  padding-block: 3px;
+  padding-inline: 7px;
   border-radius: var(--radius-xs);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.3;
 }
 
@@ -1393,6 +1485,7 @@ function clearFilters() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--text-secondary);
 }
 
 .ap-relic-main-val {
@@ -1411,11 +1504,11 @@ function clearFilters() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   padding-block: 1px;
-  padding-inline: 5px;
+  padding-inline: 4px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 1.35;
   color: var(--text-secondary);
 }
@@ -1428,13 +1521,13 @@ function clearFilters() {
 .ap-relic-sub-label {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 
 .ap-sub-dot {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: currentColor;
   flex-shrink: 0;
@@ -1451,6 +1544,46 @@ function clearFilters() {
   font-weight: 600;
 }
 
+.ap-relic-sub-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ap-sub-times {
+  min-width: 20px;
+  text-align: center;
+  padding-block: 0;
+  padding-inline: 4px;
+  border-radius: var(--radius-pill);
+  font-size: 9.5px;
+  line-height: 1.4;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-sub-times.is-zero {
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.72;
+}
+
+.ap-sub-times.is-low {
+  background: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.ap-sub-times.is-mid {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.ap-sub-times.is-high {
+  background: var(--rarity-5-bg);
+  color: var(--rarity-5);
+}
+
 .ap-relic-sub-val {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -1465,33 +1598,41 @@ function clearFilters() {
 }
 
 .ap-empty-inline {
-  padding: 20px;
+  padding: 18px;
   text-align: center;
 }
 
 @container (max-width: 780px) {
   .ap-layout {
-    grid-template-rows: minmax(180px, 36%) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(11rem, 34%) minmax(0, 1fr);
   }
 }
 
-@container (max-width: 640px) {
-  .ap-equip-grid {
-    grid-template-columns: 1fr;
+@container (max-width: 720px) {
+  .ap-relic-strip {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
   }
+}
+
+@container (max-width: 680px) {
+  .ap-info-column.has-art {
+    width: 100%;
+  }
+  .ap-ambient-art-img.loaded {
+    opacity: 0.18;
+  }
+  :root[data-theme="light"] .ap-ambient-art-img.loaded {
+    opacity: 0.13;
+  }
+  .ap-prop-grid.no-art {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 520px) {
+  .ap-equip-strip,
   .ap-prop-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ap-relic-bento {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: auto;
-    height: auto;
-  }
-}
-
-@container (max-width: 440px) {
-  .ap-prop-grid,
-  .ap-relic-bento {
     grid-template-columns: 1fr;
   }
 }

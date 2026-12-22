@@ -478,15 +478,22 @@ function taskExtraStatus(note) {
 <style scoped>
 .dn-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(19rem, 28cqi, 24rem)), 1fr));
+  gap: var(--space-3);
   align-items: stretch;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .dn-grid {
+    transition: gap var(--dur-layout) var(--ease-layout);
+  }
+}
+
 .dn-card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0.714rem;
 }
 
 .dn-card-head {
@@ -523,7 +530,8 @@ function taskExtraStatus(note) {
 
 .dn-updated {
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -572,12 +580,13 @@ function taskExtraStatus(note) {
 .dn-resin-num {
   display: flex;
   align-items: baseline;
-  gap: 4px;
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 
 .dn-resin-num strong {
-  font-size: 20px;
+  font-size: var(--text-xl);
   line-height: 1.1;
   color: var(--text-primary);
 }
@@ -585,12 +594,12 @@ function taskExtraStatus(note) {
 .dn-metrics-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .dn-metric {
   min-width: 0;
-  padding: 8px 10px;
+  padding: var(--space-2) 0.714rem;
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -603,7 +612,8 @@ function taskExtraStatus(note) {
 }
 
 .dn-metric strong {
-  font-size: 14px;
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
 }
 
 .dn-metric-sub {
@@ -645,14 +655,16 @@ function taskExtraStatus(note) {
 .dn-exp-item img {
   border-radius: 50%;
   background: var(--bg-card);
+  outline: 1px solid var(--image-outline);
+  outline-offset: -1px;
 }
 
 .dn-empty-state {
-  padding: 36px 20px;
+  padding: 2.571rem 1.429rem;
 }
 
 .dn-empty-actions {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 
 .dn-card-icon-btn {
@@ -661,7 +673,8 @@ function taskExtraStatus(note) {
 }
 
 .dn-exp-status {
-  font-size: 10px;
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -674,11 +687,21 @@ function taskExtraStatus(note) {
 .dn-modal-form {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .dn-num-input {
-  width: 96px;
-  text-align: right;
+  width: 6.857rem;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 300px) {
+  .dn-metrics-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dn-exp-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 </style>

@@ -5,7 +5,7 @@
 import { invoke } from '../core.js';
 
 /**
- * 获取官方启动器（HoYoPlay）背景图列表。
+ * 获取国服米哈游启动器《原神》背景列表。
  * @returns {Promise<Array<object>>}
  */
 export const listLauncherBackgrounds = () => invoke('home_list_launcher_backgrounds');
@@ -16,6 +16,8 @@ export const listLauncherBackgrounds = () => invoke('home_list_launcher_backgrou
  * @returns {Promise<string>}
  */
 export const fetchBackgroundDataUrl = (url) => invoke('home_fetch_background_data_url', { url });
+
+export const cacheBackgroundVideo = (url) => invoke('home_cache_background_video', { url });
 
 /**
  * 获取公告列表，kind 为空时返回全部。

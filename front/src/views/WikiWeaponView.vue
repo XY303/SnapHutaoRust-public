@@ -92,10 +92,13 @@ const cur = computed(() => list.value.find((w) => w.id === selectedId.value) || 
 }
 
 .weapon-effect-box {
-  padding: 12px;
+  padding: var(--space-3);
 }
 
 .weapon-effect-text {
   margin-top: 6px;
+  max-width: 72ch;
+  line-height: var(--leading-body);
+  text-wrap: pretty;
 }
 </style>

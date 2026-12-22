@@ -27,12 +27,6 @@ struct CachedAnnouncements {
     items: Vec<Announcement>,
 }
 
-struct CachedBackgrounds {
-    key: String,
-    fetched_at: Instant,
-    items: Vec<LauncherBackground>,
-}
-
 // 所有自动签到账号共用，上一条请求结束（包括失败）后再计时。
 #[derive(Default)]
 struct AutoSignInGate(tokio::sync::Mutex<Option<tokio::time::Instant>>);
@@ -56,7 +50,7 @@ pub struct HomeService {
     auto_sign_in: AutoSignInGate,
     ctx: Arc<CoreContext>,
     ann_cache: RwLock<Option<CachedAnnouncements>>,
-    bg_cache: RwLock<Option<CachedBackgrounds>>,
+    backgrounds: super::background::BackgroundCatalog,
 }
 
 impl HomeService {
@@ -65,7 +59,7 @@ impl HomeService {
             ctx,
             auto_sign_in: AutoSignInGate::default(),
             ann_cache: RwLock::new(None),
-            bg_cache: RwLock::new(None),
+            backgrounds: super::background::BackgroundCatalog::default(),
         }
     }
 
@@ -88,152 +82,14 @@ impl HomeService {
         self.ctx.image_cache().get_data_url(trimmed).await
     }
 
-    /// 获取官方启动器（HoYoPlay）主页背景列表。
+    /// 获取国服米哈游启动器中《原神》的背景列表。
     pub async fn list_launcher_backgrounds(&self) -> AppResult<Vec<LauncherBackground>> {
-        let cfg = self.ctx.config().get();
-        let region_str = if cfg.game.announcement_region.is_empty() {
-            "cn_gf01".to_owned()
-        } else {
-            cfg.game.announcement_region.clone()
-        };
-        let lang = map_ann_lang(&cfg.language);
-        let is_oversea = Region::from_region_str(&region_str)
-            .map(|r| r.is_oversea())
-            .unwrap_or(false);
-        let cache_key = format!("{lang}:{is_oversea}");
-
-        if let Ok(guard) = self.bg_cache.read() {
-            if let Some(ref cached) = *guard {
-                if cached.key == cache_key
-                    && cached.fetched_at.elapsed() < Duration::from_secs(1800)
-                {
-                    return Ok(cached.items.clone());
-                }
-            }
-        }
-
-        let mut items = self
-            .fetch_hoyoplay_backgrounds(is_oversea, lang)
-            .await
-            .unwrap_or_default();
-
-        if items.is_empty() && is_oversea {
-            items = self
-                .fetch_hoyoplay_backgrounds(false, lang)
-                .await
-                .unwrap_or_default();
-        }
-
-        if !items.is_empty() {
-            if let Ok(mut guard) = self.bg_cache.write() {
-                *guard = Some(CachedBackgrounds {
-                    key: cache_key,
-                    fetched_at: Instant::now(),
-                    items: items.clone(),
-                });
-            }
-        }
-
-        Ok(items)
+        self.backgrounds.list(&self.ctx.http().client()).await
     }
 
-    async fn fetch_hoyoplay_backgrounds(
-        &self,
-        is_oversea: bool,
-        lang: &str,
-    ) -> AppResult<Vec<LauncherBackground>> {
-        let (url, target_biz) = if is_oversea {
-            (
-                format!(
-                    "https://sg-hyp-api.hoyoverse.com/hyp/hyp-connect/api/getAllGameBasicInfo?launcher_id=VYTpXlbWo8&language={lang}&game_id=gopR6Cufr3"
-                ),
-                "hk4e_global",
-            )
-        } else {
-            (
-                format!(
-                    "https://hyp-api.mihoyo.com/hyp/hyp-connect/api/getAllGameBasicInfo?launcher_id=jGHBHlcOq1&language={lang}&game_id=1Z8W5NHUQb"
-                ),
-                "hk4e_cn",
-            )
-        };
-
-        let resp: HoyolabResponse<HoyoPlayBasicInfoData> = self
-            .ctx
-            .http()
-            .client()
-            .get(&url)
-            .send()
-            .await?
-            .json()
-            .await?;
-
-        let data = resp.into_result()?;
-        let game_info = data
-            .game_info_list
-            .iter()
-            .find(|g| g.game.biz == target_biz)
-            .or_else(|| data.game_info_list.first());
-
-        let Some(info) = game_info else {
-            return Ok(Vec::new());
-        };
-
-        let mut out = Vec::new();
-        for bg in &info.backgrounds {
-            let static_url = bg
-                .background
-                .as_ref()
-                .map(|b| b.url.trim())
-                .filter(|u| !u.is_empty())
-                .or_else(|| {
-                    bg.theme
-                        .as_ref()
-                        .map(|t| t.url.trim())
-                        .filter(|u| !u.is_empty())
-                })
-                .unwrap_or("");
-            let video_url = bg
-                .video
-                .as_ref()
-                .map(|v| v.url.trim())
-                .filter(|u| !u.is_empty())
-                .map(str::to_owned);
-
-            if static_url.is_empty() && video_url.is_none() {
-                continue;
-            }
-
-            let icon_url = bg
-                .icon
-                .as_ref()
-                .map(|i| i.url.trim())
-                .filter(|u| !u.is_empty())
-                .map(str::to_owned);
-            let link = bg
-                .background
-                .as_ref()
-                .map(|b| b.link.trim())
-                .filter(|u| !u.is_empty())
-                .or_else(|| {
-                    bg.icon
-                        .as_ref()
-                        .map(|i| i.link.trim())
-                        .filter(|u| !u.is_empty())
-                })
-                .map(str::to_owned);
-
-            out.push(LauncherBackground {
-                id: bg.id.clone(),
-                background_url: static_url.to_owned(),
-                video_url,
-                icon_url,
-                link,
-                kind: bg.kind.clone(),
-            });
-        }
-
-        Ok(out)
+    /// 下载动态背景并返回本地文件路径，缓存命中时无须联网。
+    pub async fn cache_background_video(&self, url: &str) -> AppResult<std::path::PathBuf> {
+        super::video::get(&self.ctx, url).await
     }
 
     /// 获取公告列表，`kind` 为空时返回全部。
@@ -647,56 +503,6 @@ struct SignInResultData {
     success: i32,
     #[serde(default)]
     risk_code: i64,
-}
-
-#[derive(Debug, Deserialize)]
-struct HoyoPlayBasicInfoData {
-    #[serde(default)]
-    game_info_list: Vec<HoyoPlayGameInfo>,
-}
-
-#[derive(Debug, Deserialize)]
-struct HoyoPlayGameInfo {
-    #[serde(default)]
-    game: HoyoPlayGameMeta,
-    #[serde(default)]
-    backgrounds: Vec<HoyoPlayBackgroundItem>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct HoyoPlayGameMeta {
-    #[serde(default)]
-    biz: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct HoyoPlayBackgroundItem {
-    #[serde(default)]
-    id: String,
-    #[serde(default)]
-    background: Option<HoyoPlayLinkAsset>,
-    #[serde(default)]
-    icon: Option<HoyoPlayLinkAsset>,
-    #[serde(default)]
-    video: Option<HoyoPlayVideoAsset>,
-    #[serde(default)]
-    theme: Option<HoyoPlayLinkAsset>,
-    #[serde(rename = "type", default)]
-    kind: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct HoyoPlayLinkAsset {
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    link: String,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct HoyoPlayVideoAsset {
-    #[serde(default)]
-    url: String,
 }
 
 #[cfg(test)]

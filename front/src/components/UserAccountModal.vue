@@ -129,11 +129,16 @@ function updateMenuPosition() {
   const anchorEl = appState.userDialogAnchorEl;
   const rect = anchorEl && anchorEl.isConnected ? anchorEl.getBoundingClientRect() : null;
   const menuWidth = Math.min(340, window.innerWidth - 24);
+  const toolbarRect = document.querySelector('.toolbar')?.getBoundingClientRect();
+  const toolbarBottom = toolbarRect ? Math.ceil(toolbarRect.bottom) : 50;
+  const safeTop = toolbarBottom + 8;
 
   if (!rect) {
+    const bottom = 16;
     menuStyle.value = {
       left: '76px',
-      bottom: '16px',
+      bottom: `${bottom}px`,
+      maxHeight: `${Math.max(160, Math.floor(window.innerHeight - bottom - safeTop))}px`,
       transformOrigin: 'left bottom',
     };
     return;
@@ -145,6 +150,7 @@ function updateMenuPosition() {
     menuStyle.value = {
       left: `${Math.round(left)}px`,
       bottom: `${Math.round(bottom)}px`,
+      maxHeight: `${Math.max(160, Math.floor(window.innerHeight - bottom - safeTop))}px`,
       transformOrigin: 'left bottom',
     };
     return;
@@ -152,12 +158,13 @@ function updateMenuPosition() {
 
   const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuWidth - 12));
   const spaceBelow = window.innerHeight - rect.bottom - 16;
-  const spaceAbove = rect.top - 52;
+  const spaceAbove = rect.top - safeTop;
   if (spaceBelow >= 260 || spaceBelow >= spaceAbove) {
-    const top = Math.max(44, rect.bottom + 8);
+    const top = Math.max(safeTop, rect.bottom + 8);
     menuStyle.value = {
       left: `${Math.round(left)}px`,
       top: `${Math.round(top)}px`,
+      maxHeight: `${Math.max(160, Math.floor(window.innerHeight - top - 12))}px`,
       transformOrigin: 'top left',
     };
   } else {
@@ -165,6 +172,7 @@ function updateMenuPosition() {
     menuStyle.value = {
       left: `${Math.round(left)}px`,
       bottom: `${Math.round(bottom)}px`,
+      maxHeight: `${Math.max(160, Math.floor(window.innerHeight - bottom - safeTop))}px`,
       transformOrigin: 'bottom left',
     };
   }
@@ -1010,8 +1018,8 @@ async function openThirdPartyWebview(provider) {
 .account-popover-menu {
   position: fixed;
   z-index: 85;
-  width: min(340px, calc(100vw - 24px));
-  max-height: min(480px, calc(100vh - 80px));
+  width: min(clamp(20rem, 28vw, 24rem), calc(100% - 1.5rem));
+  max-height: min(clamp(26rem, 68dvh, 38rem), calc(100dvh - var(--toolbar-h) - 1.5rem));
   display: flex;
   flex-direction: column;
   background: var(--bg-glass-strong);
@@ -1021,6 +1029,17 @@ async function openThirdPartyWebview(provider) {
   border-radius: var(--radius-popover);
   box-shadow: var(--shadow-overlay);
   overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account-popover-menu {
+    transition:
+      left var(--dur-layout) var(--ease-layout),
+      top var(--dur-layout) var(--ease-layout),
+      bottom var(--dur-layout) var(--ease-layout),
+      width var(--dur-layout) var(--ease-layout),
+      max-height var(--dur-layout) var(--ease-layout);
+  }
 }
 
 .account-menu-header {
@@ -1041,13 +1060,13 @@ async function openThirdPartyWebview(provider) {
 }
 
 .account-menu-title {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .account-menu-subtitle {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
@@ -1114,7 +1133,7 @@ async function openThirdPartyWebview(provider) {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-ui);
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -1126,7 +1145,8 @@ async function openThirdPartyWebview(provider) {
 }
 
 .account-menu-user-id {
-  font-size: 11px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
   margin-top: 1px;
 }
@@ -1202,13 +1222,13 @@ async function openThirdPartyWebview(provider) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 0.714rem;
+  padding: var(--space-2) 0.714rem;
   border-radius: var(--radius-xs);
   border: 1px solid var(--border-subtle);
   background: var(--bg-card);
   color: var(--text-primary);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   transition: background-color 100ms ease-out, border-color 100ms ease-out;
 }
@@ -1239,7 +1259,7 @@ async function openThirdPartyWebview(provider) {
 }
 
 .account-menu-role-info strong {
-  font-size: 13px;
+  font-size: var(--text-ui);
   font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
@@ -1248,7 +1268,8 @@ async function openThirdPartyWebview(provider) {
 }
 
 .account-menu-role-info small {
-  font-size: 11px;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 
@@ -1274,8 +1295,8 @@ async function openThirdPartyWebview(provider) {
 .account-menu-footer-label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 13px;
+  gap: var(--space-2);
+  font-size: var(--text-ui);
   font-weight: 500;
   color: var(--text-primary);
 }
@@ -1305,33 +1326,41 @@ async function openThirdPartyWebview(provider) {
 .login-provider-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 0.714rem;
+}
+
+@container (max-width: 440px) {
+  .login-provider-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .login-cookie-textarea {
   height: auto;
-  padding: 8px 10px;
+  padding: 0.571rem 0.714rem;
   resize: vertical;
 }
 
 .login-hint-toggle {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .login-cookie-hint {
   color: var(--text-secondary);
-  line-height: 1.5;
+  max-width: 72ch;
+  line-height: var(--leading-body);
+  text-wrap: pretty;
 }
 
 .login-back-btn {
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 
-.account-menu-pop-enter-active {
+.account-popover-menu.account-menu-pop-enter-active {
   transition: opacity 200ms ease-out;
 }
 
-.account-menu-pop-leave-active {
+.account-popover-menu.account-menu-pop-leave-active {
   transition: opacity 150ms ease-out;
 }
 
@@ -1341,11 +1370,11 @@ async function openThirdPartyWebview(provider) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .account-menu-pop-enter-active {
+  .account-popover-menu.account-menu-pop-enter-active {
     transition: opacity 250ms var(--ease-spring), transform 250ms var(--ease-spring);
   }
 
-  .account-menu-pop-leave-active {
+  .account-popover-menu.account-menu-pop-leave-active {
     transition: opacity 150ms ease-out, transform 150ms ease-out;
   }
 

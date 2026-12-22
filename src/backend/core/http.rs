@@ -60,7 +60,7 @@ impl HttpClient {
             .build()?)
     }
 
-    fn builder(config: &NetworkConfig) -> AppResult<reqwest::ClientBuilder> {
+    pub(crate) fn builder(config: &NetworkConfig) -> AppResult<reqwest::ClientBuilder> {
         let mut builder = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .timeout(Duration::from_secs(config.timeout_secs.max(1)));

@@ -79,20 +79,60 @@
   --elem-cryo: #9fd6e3;
   --elem-geo: #fab632;
 
+  /* Typography & Fluid Root Scale (1150x682 baseline ~= 14.02px) */
+  --font-size-root: clamp(0.8125rem, 0.7rem + 0.15vw + 0.16vh, 1.125rem);
+  --text-2xs: 0.714rem;
+  --text-xs: 0.786rem;
+  --text-sm: 0.857rem;
+  --text-ui: 0.929rem;
+  --text-base: 1rem;
+  --text-md: 1.071rem;
+  --text-lg: 1.143rem;
+  --text-xl: 1.429rem;
+  --text-2xl: 1.857rem;
+  --leading-display: 1.15;
+  --leading-heading: 1.25;
+  --leading-ui: 1.4;
+  --leading-body: 1.55;
+
+  /* Fluid Spacing & Shell Geometry */
+  --space-1: 0.286rem;
+  --space-2: 0.571rem;
+  --space-3: 0.857rem;
+  --space-4: 1.143rem;
+  --space-5: 1.429rem;
+  --space-6: 1.714rem;
+  --toolbar-h: clamp(40px, 3.143rem, 50px);
+  --app-border-w: 1px;
+  --sidebar-inset: clamp(0.625rem, 1vw, 1rem);
+  --sidebar-w-collapsed: clamp(3.5rem, 4rem, 4.25rem);
+  --sidebar-w-expanded: clamp(13.25rem, 15.143rem, 17.5rem);
+  --viewport-pad-block-start: clamp(0.857rem, 1.5vh, 1.5rem);
+  --viewport-pad-block-end: clamp(1.25rem, 2.5vh, 2.25rem);
+  --viewport-pad-inline-end: clamp(1rem, 1.9vw, 2.25rem);
+  --viewport-sidebar-gap: clamp(0.857rem, 1.3vw, 1.5rem);
+  --page-max-w: clamp(68rem, 94cqi, 108rem);
+  --card-pad: clamp(0.75rem, 1.1cqi, 1.125rem);
+  --home-card-pad: clamp(0.625rem, 0.9cqi, 0.875rem);
+  --stage-pad: clamp(0.75rem, 1.2vw, 1.25rem);
+
   /* Concentric Radii (outer = inner + padding + 1px border) */
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-xs: 0.429rem;
+  --radius-sm: 0.571rem;
+  --radius-md: 0.857rem;
+  --radius-lg: 1.143rem;
   --radius-pill: 999px;
 
-  --radius-segmented: 10px;
-  --radius-menu: 13px;
-  --radius-notify: 15px;
-  --radius-home-card: 17px;
-  --radius-card: 19px;
-  --radius-sidebar: 19px;
-  --radius-popover: 20px;
+  --radius-segmented: calc(var(--radius-xs) + 3px + 1px);
+  --radius-menu: calc(var(--radius-xs) + 0.429rem + 1px);
+  --radius-notify: calc(var(--radius-xs) + 0.571rem + 1px);
+  --radius-home-card: calc(var(--radius-xs) + var(--home-card-pad) + 1px);
+  --radius-card: calc(var(--radius-xs) + var(--card-pad) + 1px);
+  --radius-sidebar: calc(0.714rem + var(--space-2) + 1px);
+  --radius-popover: calc(var(--radius-menu) + 0.429rem + 1px);
+
+  /* Focus Ring */
+  --focus-ring: var(--accent);
 
   /* Elevation Shadows */
   --shadow-border: 0 0 0 1px oklch(1 0 0 / 0.08);
@@ -107,10 +147,23 @@
   /* Motion (bounce: 0) */
   --ease-out: ease-out;
   --ease-spring: cubic-bezier(0.2, 0, 0, 1);
+  --ease-layout: cubic-bezier(0.2, 0, 0, 1);
   --dur-fast: 150ms;
   --dur-normal: 250ms;
   --dur-slow: 350ms;
   --dur-icon-swap: 300ms;
+  --dur-type-scale: 160ms;
+  --dur-layout: 240ms;
+}
+
+:root:has(.app-root.maximized) {
+  --app-border-w: 0px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --toolbar-h: clamp(44px, 3.25rem, 52px);
+  }
 }
 
 :root[data-theme="light"] {

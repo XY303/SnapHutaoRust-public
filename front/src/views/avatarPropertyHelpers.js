@@ -170,3 +170,109 @@ export function getRarityClass(rarity) {
   if (star === 2) return 'is-rarity-2';
   return 'is-rarity-1';
 }
+
+const CORE_SHOWCASE_PROPS = new Set([
+  '生命值上限',
+  '攻击力',
+  '防御力',
+  '元素精通',
+  '暴击率',
+  '暴击伤害',
+  '元素充能效率',
+]);
+
+function parsePropNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  if (typeof value !== 'string') return 0;
+  const num = Number.parseFloat(value.replace(/[,%\s]/g, ''));
+  return Number.isFinite(num) ? num : 0;
+}
+
+function isDamageBonusProp(name) {
+  return typeof name === 'string' && (name.endsWith('元素伤害加成') || name === '物理伤害加成');
+}
+
+/**
+ * 筛选展柜核心面板属性：保留 7 项基础面板 + 数值大于 0 的次级加成；
+ * 若所有加成均 <= 0，保留首条元素/物理伤害加成以维持 2×4 均衡网格。
+ */
+export function selectShowcaseProperties(properties) {
+  if (!Array.isArray(properties) || properties.length === 0) return [];
+  const hasPositiveBonus = properties.some(
+    (p) => p && !CORE_SHOWCASE_PROPS.has(p.name) && parsePropNumber(p.value) > 0,
+  );
+
+  const selected = [];
+  let keptFallbackDamage = false;
+  for (const prop of properties) {
+    if (!prop || !prop.name) continue;
+    if (CORE_SHOWCASE_PROPS.has(prop.name)) {
+      selected.push(prop);
+      continue;
+    }
+    if (parsePropNumber(prop.value) > 0) {
+      selected.push(prop);
+      continue;
+    }
+    if (!hasPositiveBonus && !keptFallbackDamage && isDamageBonusProp(prop.name)) {
+      selected.push(prop);
+      keptFallbackDamage = true;
+    }
+  }
+  return selected;
+}
+
+const SHORT_PROP_NAMES = {
+  生命值百分比: '生命%',
+  攻击力百分比: '攻击%',
+  防御力百分比: '防御%',
+  元素充能效率: '充能效率',
+  物理伤害加成: '物伤加成',
+};
+
+/**
+ * 精简圣遗物属性名称以适应紧凑展柜卡片，保留完整原名用于 tooltip。
+ */
+export function formatShortPropName(name) {
+  if (typeof name !== 'string') return '';
+  const trimmed = name.trim();
+  if (!trimmed) return '';
+  if (SHORT_PROP_NAMES[trimmed]) return SHORT_PROP_NAMES[trimmed];
+  if (trimmed.endsWith('元素伤害加成')) {
+    return `${trimmed.slice(0, -'元素伤害加成'.length)}伤加成`;
+  }
+  return trimmed;
+}
+
+/**
+ * 格式化圣遗物副词条强化次数（当后端返回 times >= 0 时显示 `+N`，缺失时不显示）。
+ */
+export function formatUpgradeTimes(times) {
+  if (typeof times !== 'number' || !Number.isInteger(times) || times < 0) return '';
+  return `+${times}`;
+}
+
+/**
+ * 根据圣遗物副词条强化次数返回强调分级：high (4~5)、mid (2~3)、low (1)、zero (0)。
+ */
+export function getUpgradeTimesTier(times) {
+  if (typeof times !== 'number' || !Number.isInteger(times) || times < 0) return '';
+  if (times >= 4) return 'high';
+  if (times >= 2) return 'mid';
+  if (times === 1) return 'low';
+  return 'zero';
+}
+
+/**
+ * 生成圣遗物副词条完整提示文案（含计分有效与强化次数信息）。
+ */
+export function formatSubPropertyTitle(sub, isHighlighted = false) {
+  const name = typeof sub?.name === 'string' ? sub.name.trim() : '';
+  if (!name) return '';
+  const base = isHighlighted ? `${name}（计分有效词条）` : name;
+  const times = sub?.times;
+  if (typeof times !== 'number' || !Number.isInteger(times) || times < 0) {
+    return base;
+  }
+  return times > 0 ? `${base} · 强化 ${times} 次` : `${base} · 未强化`;
+}

@@ -35,7 +35,7 @@ async function onClearCache() {
     const stats = await api.app.clearCache();
     clearFrontendImageCache();
     cacheBytes.value = Number(stats?.totalBytes || 0);
-    showToast('本地图像与元数据缓存已清理，下次访问将重新拉取', 'success');
+    showToast('本地图像、动态背景与元数据缓存已清理，下次访问将重新拉取', 'success');
   } catch (err) {
     showToast(err?.message || '清理缓存失败', 'error');
   } finally {
@@ -161,7 +161,7 @@ function moveCardUp(idx) {
       <SettingRow
         icon="folder"
         title="数据目录与静态资源缓存"
-        :description="`当前占用：${formatCacheSize(cacheBytes)} · 仅在清理后重新拉取`"
+        :description="`当前占用：${formatCacheSize(cacheBytes)} · 包含动态背景视频`"
       >
         <button type="button" class="btn btn-sm" :disabled="clearingCache" @click="onClearCache">
           {{ clearingCache ? '清理中...' : '清理缓存' }}

@@ -678,10 +678,13 @@ const normalizedAnnouncementContent = computed(() =>
 }
 
 .ann-content-scroll {
-  max-height: 50vh;
+  max-height: clamp(16rem, 52dvh, 36rem);
+  max-width: 72ch;
   overflow-y: auto;
   overscroll-behavior: contain;
-  line-height: 1.55;
+  line-height: var(--leading-body);
+  text-wrap: pretty;
+  overflow-wrap: break-word;
   color: var(--text-primary);
 }
 
@@ -694,6 +697,8 @@ const normalizedAnnouncementContent = computed(() =>
 .ann-content-scroll :deep(a) {
   color: var(--accent-text);
   text-decoration: underline;
+  text-underline-position: from-font;
+  text-decoration-thickness: from-font;
   text-underline-offset: 2px;
 }
 
