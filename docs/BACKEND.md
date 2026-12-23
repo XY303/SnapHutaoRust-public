@@ -27,6 +27,6 @@
 
 数据目录中的 userdata.db 保存账号、祈愿、实时便笺和角色详情。SQLite 使用 WAL，请使用在线备份接口或只读事务导出，避免仅复制运行中的主文件。祈愿独立测试见 [archives.rs](../tests/archives.rs)。
 
-静态资源通过 RustEmbed 嵌入。动态资源复用 HTTP 客户端和磁盘缓存，图片按用途缩放并由 GPUI 管理。Windows 视频解码线程通过单帧通道提供图像，离开首页、隐藏或停用窗口时停止。主页和设置界面偏好保存在 gpui.json，应用配置保存在 config.json。
+静态资源通过 RustEmbed 嵌入。动态资源复用 HTTP 客户端和磁盘缓存，图片按用途缩放并由 GPUI 管理。Windows 视频解码线程通过单帧通道提供图像，切页或隐藏窗口时继续播放，保留最新帧，切换到静态模式后停止。主页和设置界面偏好保存在 gpui.json，应用配置保存在 config.json。
 
 测试命令和场景清单见 [GPUI 迁移验收](GPUI-MIGRATION.md)。

@@ -97,19 +97,18 @@ impl Shell {
         let rev = self.home.revision;
         #[cfg(windows)]
         {
-            self.video.source(None);
+            self.video.stop();
             if let Some(video) = video
                 && !self.prefs.pause_video
                 && !self.offline
-                && !cx.reduce_motion()
             {
                 let home = self.api.home.clone();
                 let decode = tokio::spawn(async move { home.cache_background_video(&video).await });
                 cx.spawn(async move |weak, cx| {
                     if let Ok(Ok(path)) = decode.await {
                         let _ = weak.update(cx, |s, cx| {
-                            if s.home.revision == rev {
-                                s.video.source(Some(path));
+                            if s.home.revision == rev && !s.prefs.pause_video {
+                                s.video.play(path, cx);
                                 cx.notify()
                             }
                         });
@@ -158,6 +157,8 @@ impl Shell {
             let _ = w.drop_image(prev);
         }
         let ambient = self.ambient.sample(w);
+        #[cfg(windows)]
+        let current = self.video.for_display(w, ambient < 1.);
         if ambient < 1. {
             if let Some(prev) = &self.home.previous {
                 layer = layer.child(
@@ -170,7 +171,7 @@ impl Shell {
             }
             let wall = self.home.wall.as_ref();
             #[cfg(windows)]
-            let wall = self.video.frame.as_ref().or(wall);
+            let wall = current.or(wall);
             if let Some(wall) = wall {
                 layer = layer
                     .child(
@@ -648,7 +649,7 @@ impl Shell {
                     .child(HoverTint(white().opacity(0.20), 6.))
                     .active(|b| b.opacity(0.86))
                     .when(busy && !cx.reduce_motion(), |b| {
-                        b.child(shimmer("play-loading").bright())
+                        b.child(shimmer("play-loading"))
                     })
                     .child(strong(
                         if busy {
@@ -706,7 +707,6 @@ impl Shell {
             .backgrounds
             .get(self.prefs.background)
             .is_some_and(|bg| bg.video_url.is_some())
-            && !cx.reduce_motion()
         {
             let paused = self.prefs.pause_video;
             bottom = bottom.child(

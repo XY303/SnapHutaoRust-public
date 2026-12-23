@@ -221,19 +221,11 @@ impl Shell {
         window.focus(&s.focus, cx);
         s.apply_material(window);
         #[cfg(windows)]
-        cx.observe_window_activation(window, |s, w, cx| {
-            if !w.is_window_active() {
-                s.video.stop()
+        cx.observe_window_visibility(window, |s, visibility, _, cx| {
+            s.video.visible = visibility.is_visible();
+            if s.video.visible {
+                cx.notify()
             }
-            cx.notify();
-        })
-        .detach();
-        #[cfg(windows)]
-        cx.observe_window_visibility(window, |s, v, _, cx| {
-            if !v.is_visible() {
-                s.video.stop()
-            }
-            cx.notify()
         })
         .detach();
 

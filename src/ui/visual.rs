@@ -9,6 +9,47 @@ impl Shell {
         std::fs::create_dir_all(&dir).expect("snapshot directory");
         let selected = name.to_string_lossy().to_string();
         cx.spawn_in(window, async move |weak, cx| {
+            #[cfg(windows)]
+            if selected == "background" {
+                let path = std::env::var_os("HUTAO_TEST_VIDEO").expect("local WebM fixture");
+                weak.update(cx, |s, cx| s.video.play(path.into(), cx))
+                    .unwrap();
+                let mut previous = None;
+                for page in [Page::Home, Page::Settings, Page::Home] {
+                    weak.update(cx, |s, cx| {
+                        s.page = page;
+                        s.ambient = Tween::fixed(if page == Page::Home { 0. } else { 1. });
+                        cx.notify();
+                    })
+                    .unwrap();
+                    redraw(cx).unwrap();
+                    let mut advanced = false;
+                    for _ in 0..30 {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        if let Some(frame) = weak.update(cx, |s, _| s.video.latest_frame()).unwrap()
+                            && previous
+                                .as_ref()
+                                .is_none_or(|old| !Arc::ptr_eq(old, &frame))
+                        {
+                            previous = Some(frame);
+                            advanced = true;
+                            break;
+                        }
+                    }
+                    assert!(advanced, "video stopped on {page:?}");
+                    eprintln!("Frame advanced on {page:?}");
+                }
+                weak.update(cx, |s, cx| s.set_video_paused(true, cx))
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                assert!(
+                    weak.update(cx, |s, _| s.video.latest_frame().is_none())
+                        .unwrap()
+                );
+                eprintln!("Static mode stopped playback");
+                let _ = cx.update(|w, _| w.remove_window());
+                return;
+            }
             if selected == "interactions" {
                 let result = interactions(&weak, cx, &dir).await;
                 if let Err(e) = &result {

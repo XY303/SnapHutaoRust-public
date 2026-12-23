@@ -401,16 +401,6 @@ impl Render for Shell {
         let area = p.width - left - 22. * p.scale;
         let home = self.page == Page::Home;
         let page = self.page_content(w, cx);
-        #[cfg(windows)]
-        self.video.update(
-            home && w.is_visible()
-                && w.is_window_active()
-                && !self.prefs.pause_video
-                && !cx.reduce_motion()
-                && !self.offline,
-            w,
-            cx,
-        );
         let background = self.background(w);
         let scroll = self.scroll.entry(self.page).or_default();
         let main = div()

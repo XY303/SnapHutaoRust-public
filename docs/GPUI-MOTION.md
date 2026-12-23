@@ -42,7 +42,7 @@
 | 13 | `.modal-fade-leave-active .modal-dialog` | 对应 | 弹窗淡出、位移和缩放 |
 | 14 | `.modal-fade-enter-active, .modal-fade-leave-active` | 对应 | 弹层整体透明度 |
 | 15 | `.anim-spin` | 未计 | 改用组件扫光 |
-| 16 | `.shimmer-loading::after` | 对应 | 白色渐变扫光，每个加载组件独立从头播放，周期 1.35 秒 |
+| 16 | `.shimmer-loading::after` | 对应 | 半透明蓝色扫光，每个加载组件独立从头播放，周期 1.4 秒 |
 | 17 | `.stagger-grid > *` | 对应 | 按索引错峰淡入和上移 |
 
 ## base.css

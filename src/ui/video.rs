@@ -13,39 +13,38 @@ use windows::core::HSTRING;
 
 #[derive(Default)]
 pub struct Player {
-    source: Option<PathBuf>,
     running: Option<Arc<AtomicBool>>,
-    pub(super) frame: Option<Arc<RenderImage>>,
-    retired: Vec<Arc<RenderImage>>,
-    failed: bool,
+    latest: Option<Arc<RenderImage>>,
+    presented: Option<Arc<RenderImage>>,
+    pub(super) visible: bool,
 }
 impl Player {
-    pub fn source(&mut self, source: Option<PathBuf>) {
-        self.stop();
-        self.source = source;
-        self.failed = false;
+    #[cfg(feature = "visual-tests")]
+    pub(super) fn latest_frame(&self) -> Option<Arc<RenderImage>> {
+        self.latest.clone()
     }
+
     pub fn stop(&mut self) {
         if let Some(run) = self.running.take() {
             run.store(false, Ordering::Release)
         }
-        if let Some(img) = self.frame.take() {
-            self.retired.push(img)
-        }
+        self.latest = None;
     }
-    pub fn update(&mut self, active: bool, w: &mut Window, cx: &mut Context<Shell>) {
-        if !active {
-            self.stop()
+    // Rendering can stop for hours while minimized. Only keep the newest
+    // decoded frame and the last image actually submitted to the GPU.
+    pub fn for_display(&mut self, w: &mut Window, show: bool) -> Option<&Arc<RenderImage>> {
+        self.visible = w.is_visible();
+        let next = self.latest.as_ref().filter(|_| show);
+        if let Some(old) = self.presented.take() {
+            if next.is_none_or(|new| !Arc::ptr_eq(new, &old)) {
+                let _ = w.drop_image(old);
+            }
         }
-        for old in self.retired.drain(..) {
-            let _ = w.drop_image(old);
-        }
-        if !active || self.running.is_some() || self.failed {
-            return;
-        }
-        let Some(path) = self.source.clone() else {
-            return;
-        };
+        self.presented = next.cloned();
+        self.presented.as_ref()
+    }
+    pub fn play(&mut self, path: PathBuf, cx: &mut Context<Shell>) {
+        self.stop();
         let flag = Arc::new(AtomicBool::new(true));
         self.running = Some(flag.clone());
         let keep = flag.clone();
@@ -59,7 +58,6 @@ impl Player {
             })
         {
             log::warn!("视频线程初始化失败：{err}");
-            self.failed = true;
             self.stop();
             return;
         }
@@ -70,10 +68,10 @@ impl Player {
                 }
                 if weak
                     .update(cx, |s, cx| {
-                        if let Some(old) = s.video.frame.replace(img) {
-                            s.video.retired.push(old)
+                        s.video.latest = Some(img);
+                        if s.video.visible && (s.page == Page::Home || !s.ambient.done()) {
+                            cx.notify()
                         }
-                        cx.notify()
                     })
                     .is_err()
                 {
@@ -82,7 +80,6 @@ impl Player {
             }
             if flag.load(Ordering::Acquire) {
                 let _ = weak.update(cx, |s, cx| {
-                    s.video.failed = true;
                     s.video.stop();
                     cx.notify()
                 });

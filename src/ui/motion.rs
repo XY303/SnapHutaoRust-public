@@ -276,47 +276,28 @@ impl RenderOnce for TabCaption {
 /// Each mounted loading surface owns its clock. Removing the surface also
 /// drops GPUI's animation state, so a later request starts at the leading edge.
 #[derive(IntoElement)]
-pub struct Shimmer {
-    id: ElementId,
-    bright: bool,
-}
+pub struct Shimmer(pub ElementId);
 pub fn shimmer(id: impl Into<ElementId>) -> Shimmer {
-    Shimmer {
-        id: id.into(),
-        bright: false,
-    }
-}
-impl Shimmer {
-    pub fn bright(mut self) -> Self {
-        self.bright = true;
-        self
-    }
+    Shimmer(id.into())
 }
 impl RenderOnce for Shimmer {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        use gpui::{
-            Animation, AnimationExt, linear_color_stop, linear_gradient, transparent_black, white,
-        };
+        use gpui::{Animation, AnimationExt, ObjectFit, StyledImage, img};
         let layer = div().absolute().inset_0().overflow_hidden();
         if cx.reduce_motion() {
-            return layer;
+            return layer.bg(gpui::rgba(0x69c9f111));
         }
-        let peak = if self.bright { 0.32 } else { 0.11 };
         layer.child(
             div()
                 .absolute()
                 .top_0()
                 .h_full()
-                .w(relative(0.65))
-                .bg(linear_gradient(
-                    105.,
-                    linear_color_stop(transparent_black(), 0.),
-                    linear_color_stop(white().opacity(peak), 1.),
-                ))
+                .w(relative(1.))
+                .child(img("loading.svg").size_full().object_fit(ObjectFit::Fill))
                 .with_animation(
-                    self.id,
-                    Animation::new(Duration::from_millis(1350)).repeat(),
-                    |band, t| band.left(relative(-0.65 + 1.65 * t)),
+                    self.0,
+                    Animation::new(Duration::from_millis(1400)).repeat(),
+                    |band, t| band.left(relative(-1. + 2. * t)),
                 ),
         )
     }
