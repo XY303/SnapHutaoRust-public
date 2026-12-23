@@ -648,7 +648,7 @@ impl Shell {
                     .child(HoverTint(white().opacity(0.20), 6.))
                     .active(|b| b.opacity(0.86))
                     .when(busy && !cx.reduce_motion(), |b| {
-                        b.child(shimmer("play-loading"))
+                        b.child(shimmer("play-loading").bright())
                     })
                     .child(strong(
                         if busy {

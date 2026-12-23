@@ -820,34 +820,39 @@ impl Shell {
                     ItemStatus::Waiting => "等待网络",
                     ItemStatus::Completed => "已完成",
                 };
-                let mut entry = row(8.).child(p.note(operation(item.operation))).child(
-                    p.hint(item.path.clone().unwrap_or_default())
-                        .truncate()
-                        .flex_1(),
-                );
+                let mut entry = row(8.)
+                    .relative()
+                    .w_full()
+                    .min_h(px(32.))
+                    .flex_none()
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded(px(6.))
+                    .overflow_hidden()
+                    .bg(p.inset)
+                    .child(p.note(operation(item.operation)))
+                    .child(
+                        p.hint(item.path.clone().unwrap_or_default())
+                            .truncate()
+                            .flex_1(),
+                    );
                 if let Some(q) = item.progress.filter(|q| q.total > 0) {
                     let detail = if q.unit == "bytes" {
                         format!("{} / {}", size_string(q.completed), size_string(q.total))
                     } else {
                         format!("{} / {}", q.completed, q.total)
                     };
-                    entry = entry
-                        .child(div().w(px(96.)).child(p.bar(
-                            format!("progress-{phase}-{}", item.id),
-                            q.completed as f32 / q.total as f32,
-                            p.accent,
-                        )))
-                        .child(p.hint(detail));
+                    entry = entry.child(p.hint(detail));
                 } else if matches!(item.status, ItemStatus::Running) {
-                    entry = entry
-                        .child(
-                            div()
-                                .w(px(96.))
-                                .child(sweep(p, format!("convert-wait-{}", item.id))),
-                        )
-                        .child(p.hint("处理中…"));
+                    entry = entry.child(p.hint("处理中…"));
                 }
-                panel = panel.child(entry.child(p.badge(state, p.accent_text)))
+                entry = entry.child(p.badge(state, p.accent_text));
+                // A phase owns the only progress bar. Keep the item's animation
+                // keyed by its identity so incremental updates don't restart it.
+                if active && !model.error {
+                    entry = entry.child(shimmer(format!("convert-row-{phase}-{}", item.id)));
+                }
+                panel = panel.child(entry);
             }
             body = body.child(panel)
         }
@@ -1475,13 +1480,35 @@ impl Launch {
             phase: "resources",
             completed: 5,
             total: 12,
-            items: vec![ConversionItem {
-                id: "sample".into(),
-                operation: "prepareFile",
-                path: Some("sample.bin".into()),
-                status: ItemStatus::Running,
-                progress: None,
-            }],
+            items: vec![
+                ConversionItem {
+                    id: "sample".into(),
+                    operation: "prepareFile",
+                    path: Some("sample.bin".into()),
+                    status: ItemStatus::Running,
+                    progress: Some(
+                        crate::backend::features::launch_game::conversion_progress::ItemProgress {
+                            completed: 4194304,
+                            total: 8388608,
+                            unit: "bytes",
+                        },
+                    ),
+                },
+                ConversionItem {
+                    id: "audio".into(),
+                    operation: "prepareFile",
+                    path: Some("audio.bin".into()),
+                    status: ItemStatus::Running,
+                    progress: None,
+                },
+                ConversionItem {
+                    id: "assets".into(),
+                    operation: "prepareFile",
+                    path: Some("assets.bin".into()),
+                    status: ItemStatus::Waiting,
+                    progress: None,
+                },
+            ],
         });
         self.conversion.outcome = "正在准备差异资源".into();
     }

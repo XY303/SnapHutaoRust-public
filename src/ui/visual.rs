@@ -101,7 +101,9 @@ impl Shell {
                     if name == "package-progress" {
                         s.launch.preview_package()
                     }
+                    s.busy.remove("convert");
                     if name == "conversion-progress" {
+                        s.busy.insert("convert");
                         s.launch.preview_conversion()
                     }
 

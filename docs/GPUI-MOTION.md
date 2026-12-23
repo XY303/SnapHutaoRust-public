@@ -1,6 +1,6 @@
 # 动效对照表
 
-原版共 106 组样式规则，按主要视觉行为逐项对照，66 组有对应实现（62.3%），31 组部分实现，9 组未计入。部分实现不计入上述百分比。
+原版共 106 组样式规则，按主要视觉行为逐项对照，65 组有对应实现（61.3%），31 组部分实现，10 组未计入。部分实现不计入上述百分比。
 
 基准为提交 38e91e6 的 front/src。提取 CSS 和 Vue 样式块中声明 transition、transition-property 或 animation 的选择器，按源文件和完整选择器文本去重，合并媒体查询的重复声明。逗号连接的选择器算一组。保留旧实现中没有挂载的控件，不把新增动画和纯 JS 计数补间加入分子。
 
@@ -41,8 +41,8 @@
 | 12 | `.modal-fade-enter-active .modal-dialog` | 对应 | 弹窗淡入、位移和缩放 |
 | 13 | `.modal-fade-leave-active .modal-dialog` | 对应 | 弹窗淡出、位移和缩放 |
 | 14 | `.modal-fade-enter-active, .modal-fade-leave-active` | 对应 | 弹层整体透明度 |
-| 15 | `.anim-spin` | 未计 | 按新要求替换为蓝色扫光 |
-| 16 | `.shimmer-loading::after` | 对应 | 透明蓝色扫光，每个加载组件独立从头播放，周期 1.4 秒 |
+| 15 | `.anim-spin` | 未计 | 改用组件扫光 |
+| 16 | `.shimmer-loading::after` | 对应 | 白色渐变扫光，每个加载组件独立从头播放，周期 1.35 秒 |
 | 17 | `.stagger-grid > *` | 对应 | 按索引错峰淡入和上移 |
 
 ## base.css
@@ -167,4 +167,4 @@
 
 | 序号 | 原选择器 | 结果 | GPUI 行为 |
 | --- | --- | --- | --- |
-| 106 | `.progress-fill.indeterminate` | 对应 | 未定量的转换进度横移 |
+| 106 | `.progress-fill.indeterminate` | 未计 | 区服转换只在组标题保留进度条，任务行改为整行扫光 |

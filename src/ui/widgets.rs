@@ -636,5 +636,29 @@ pub fn sweep(p: Paint, id: impl Into<ElementId>) -> Div {
         .rounded_full()
         .overflow_hidden()
         .bg(p.inset)
-        .child(shimmer(id))
+        .child(BarSweep(id.into()))
+}
+
+// Indeterminate progress bars keep their blue band independently of card styling.
+#[derive(IntoElement)]
+struct BarSweep(ElementId);
+impl RenderOnce for BarSweep {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let layer = div().absolute().inset_0().overflow_hidden();
+        if cx.reduce_motion() {
+            return layer.bg(rgba(0x69c9f111));
+        }
+        layer.child(
+            div()
+                .absolute()
+                .top_0()
+                .size_full()
+                .child(img("loading.svg").size_full().object_fit(ObjectFit::Fill))
+                .with_animation(
+                    self.0,
+                    Animation::new(Duration::from_millis(1400)).repeat(),
+                    |band, t| band.left(relative(-1. + 2. * t)),
+                ),
+        )
+    }
 }
