@@ -73,6 +73,18 @@ impl Shell {
             |s, data, _| s.installation = data,
         );
     }
+    pub(super) fn set_video_paused(&mut self, paused: bool, cx: &mut Context<Self>) {
+        self.prefs.pause_video = paused;
+        self.save();
+        #[cfg(windows)]
+        if paused {
+            self.video.stop();
+        }
+        if !paused && !self.backgrounds.is_empty() {
+            self.wallpaper(self.prefs.background.min(self.backgrounds.len() - 1), cx)
+        }
+        cx.notify();
+    }
     fn wallpaper(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(bg) = self.backgrounds.get(index) else {
             return;
@@ -219,6 +231,10 @@ impl Shell {
             self.open_accounts(cx);
             return;
         }
+        if self.busy.contains("notes") {
+            return;
+        }
+        self.daily.refresh_uid = uid.clone();
         self.job(
             "notes",
             cx,
@@ -303,8 +319,14 @@ impl Shell {
                 .relative()
                 .child(HoverTint(p.inset, 16.))
                 .when(
-                    i == 0 && self.busy.contains("notes") && !cx.reduce_motion(),
-                    |card| card.child(shimmer(w, self.page_since, false)),
+                    i == 0
+                        && self.busy.contains("notes")
+                        && self
+                            .daily
+                            .refresh_uid
+                            .as_ref()
+                            .is_none_or(|id| Some(id) == self.uid().as_ref()),
+                    |card| card.child(shimmer("note-loading")),
                 )
                 .on_click(act(cx, move |s, _, cx| {
                     s.go(if i == 3 { Page::Gacha } else { Page::Daily }, cx)
@@ -372,7 +394,7 @@ impl Shell {
                             .cursor_pointer()
                             .relative()
                             .child(HoverTint(p.hover, 6.))
-                            .child(spin(p.sub, self.busy.contains("notes")))
+                            .child(glyph("refresh", 14.).text_color(p.sub))
                             .on_click(act(cx, |s, _, cx| s.refresh_notes(s.uid(), cx))),
                     ),
                 )
@@ -478,6 +500,9 @@ impl Shell {
                             .bg(p.tint)
                             .text_color(p.accent_text)
                             .border_color(p.outline)
+                            .when(busy, |b| {
+                                b.overflow_hidden().child(shimmer("signin-loading"))
+                            })
                             .when(!done && !busy, |b| {
                                 b.on_click(act(cx, |s, _, cx| s.sign(false, cx)))
                             })
@@ -548,7 +573,7 @@ impl Shell {
             }
         }
     }
-    fn play_dock(&self, w: &Window, cx: &Context<Self>) -> Div {
+    fn play_dock(&self, cx: &Context<Self>) -> Div {
         let p = self.paint;
         let account = self.active();
         let busy = self.busy.contains("launch");
@@ -623,7 +648,7 @@ impl Shell {
                     .child(HoverTint(white().opacity(0.20), 6.))
                     .active(|b| b.opacity(0.86))
                     .when(busy && !cx.reduce_motion(), |b| {
-                        b.child(shimmer(w, self.page_since, true))
+                        b.child(shimmer("play-loading"))
                     })
                     .child(strong(
                         if busy {
@@ -697,14 +722,7 @@ impl Shell {
                         .build(w, cx)
                     })
                     .on_click(act(cx, |s, _, cx| {
-                        s.prefs.pause_video = !s.prefs.pause_video;
-                        if s.prefs.pause_video {
-                            #[cfg(windows)]
-                            s.video.stop();
-                            s.save();
-                        } else {
-                            s.wallpaper(s.prefs.background, cx)
-                        }
+                        s.set_video_paused(!s.prefs.pause_video, cx);
                     })),
             );
         }
@@ -794,7 +812,7 @@ impl Shell {
             ][i];
         }
         if height > 0. {
-            let available = f32::from(w.viewport_size().height) - 246.;
+            let available = f32::from(w.viewport_size().height) - 238.;
             rail = rail.child(
                 col(6. * t)
                     .id("rail")
@@ -838,7 +856,7 @@ impl Shell {
             .p(px(14. * p.scale))
             .pl(px((82. + 156. * self.inset.value()) * p.scale))
             .child(left.child(bottom))
-            .child(rail.child(space()).child(self.play_dock(w, cx)))
+            .child(rail.child(space()).child(self.play_dock(cx)))
     }
     pub(super) fn play(&mut self, cx: &mut Context<Self>) {
         if self.launch_busy() {

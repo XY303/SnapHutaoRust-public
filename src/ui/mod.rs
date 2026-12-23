@@ -52,6 +52,8 @@ pub fn run(services: Arc<Services>, rx: async_channel::Receiver<Event>, offline:
                     ..Default::default()
                 },
                 move |window, cx| {
+                    #[cfg(windows)]
+                    touch::install(window, cx);
                     let view = cx.new(|cx| Shell::new(services, rx, offline, window, cx));
                     cx.new(|cx| gpui_component::Root::new(view, window, cx))
                 },
@@ -73,6 +75,8 @@ mod notifications;
 mod settings;
 mod shell;
 mod state;
+#[cfg(windows)]
+mod touch;
 #[cfg(windows)]
 mod video;
 #[cfg(feature = "visual-tests")]

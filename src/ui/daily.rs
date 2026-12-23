@@ -4,6 +4,7 @@ use crate::backend::features::daily_note::model::NotifyOptions;
 #[derive(Default)]
 pub struct Daily {
     selected: usize,
+    pub(super) refresh_uid: Option<String>,
     settings: NotifyOptions,
     draft: NotifyOptions,
     revision: u64,
@@ -299,7 +300,7 @@ impl Shell {
                         .on_click(act(cx, |s, _, cx| s.add_note(cx))),
                 );
         }
-        let busy = self.busy.contains("notes");
+        let busy = self.busy.contains("notes") && self.daily.refresh_uid.is_none();
         actions = actions
             .child(
                 p.button("notify", "通知设置")
@@ -311,7 +312,10 @@ impl Shell {
             )
             .child(
                 p.base("refresh", true)
-                    .child(spin(p.on_accent, busy))
+                    .child(glyph("refresh", 14.).text_color(p.on_accent))
+                    .when(busy, |b| {
+                        b.overflow_hidden().child(shimmer("refresh-loading"))
+                    })
                     .child("全部刷新")
                     .on_click(act(cx, |s, _, cx| s.refresh_notes(None, cx))),
             );
@@ -425,8 +429,16 @@ impl Shell {
                     ))),
             )
             .child(p.hint(format!("UID {}", n.uid)));
-        if self.busy.contains("notes") {
-            card = card.child(sweep(p, w, self.page_since))
+        if self.busy.contains("notes")
+            && self
+                .daily
+                .refresh_uid
+                .as_ref()
+                .is_none_or(|uid| *uid == n.uid)
+        {
+            card = card
+                .relative()
+                .child(shimmer(format!("note-loading-{}", n.uid)))
         }
         let color = if n.current_resin >= self.daily.settings.resin_threshold.unwrap_or(160) {
             p.warn

@@ -2,8 +2,9 @@ use super::*;
 impl Shell {
     fn toolbar(&self, w: &Window, cx: &Context<Self>) -> Div {
         let p = self.paint;
+        let height = px((36. * p.scale).min(42.));
         let mut bar = row(0.)
-            .h(px((44. * p.scale).min(50.)))
+            .h(height)
             .w_full()
             .flex_none()
             .bg(p.bg)
@@ -13,7 +14,8 @@ impl Shell {
                 center()
                     .relative()
                     .id("pin-nav")
-                    .size(px(44.))
+                    .w(px(40.))
+                    .h_full()
                     .cursor_pointer()
                     .child(HoverTint(p.hover, 0.))
                     .child(switched(
@@ -38,7 +40,7 @@ impl Shell {
             )
             .child(
                 row(8.)
-                    .pl(px(12.))
+                    .pl(px(8.))
                     .h_full()
                     .flex_1()
                     .window_control_area(WindowControlArea::Drag)
@@ -55,7 +57,8 @@ impl Shell {
                 center()
                     .relative()
                     .id("theme")
-                    .size(px(44.))
+                    .w(px(40.))
+                    .h_full()
                     .cursor_pointer()
                     .child(HoverTint(p.hover, 0.))
                     .child(switched(

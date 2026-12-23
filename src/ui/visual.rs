@@ -64,6 +64,7 @@ impl Shell {
                 ("conversion-progress", Page::Launch, Some(Dialog::Convert)),
                 ("account-verify", Page::Home, Some(Dialog::Account)),
                 ("gacha-empty", Page::Gacha, None),
+                ("loading", Page::Home, None),
             ];
             for (name, page, dialog) in cases {
                 if selected != "all" && !selected.split(',').any(|s| s == name) {
@@ -118,6 +119,12 @@ impl Shell {
                     if name == "folded" {
                         s.notices.fold();
                     }
+                    if name == "loading" {
+                        s.busy.insert("notes");
+                        s.busy.insert("launch");
+                        s.prefs.show = [true, true, true, false, false];
+                        s.notices = Default::default();
+                    }
                     if name == "history" {
                         s.gacha.tab = 1
                     }
@@ -156,7 +163,19 @@ impl Shell {
                 // Async local data may first enter the scene here. Paint it once before
                 // sampling the completed transitions, even in a hidden test window.
                 let _ = redraw(cx);
-                tokio::time::sleep(Duration::from_millis(460)).await;
+                if name == "loading" {
+                    let _ = weak.update(cx, |s, cx| {
+                        s.busy.insert("signin");
+                        cx.notify()
+                    });
+                    let _ = redraw(cx);
+                }
+                tokio::time::sleep(Duration::from_millis(if name == "loading" {
+                    230
+                } else {
+                    460
+                }))
+                .await;
                 let Ok(result) = cx.update(|w, cx| {
                     w.refresh();
                     w.draw(cx).clear(cx);
@@ -419,7 +438,7 @@ async fn interactions(
         (Page::Settings, 641.),
         (Page::Home, 81.),
     ] {
-        click(cx, 40., y)?;
+        click(cx, 40., if y < 580. { y - 8. } else { y })?;
         let pending = weak.update(cx, |s, _| s.next)?;
         ensure!(pending == Some(page), "route {page:?}, pending {pending:?}");
         cx.update(|w, cx| w.simulate_mouse_move(point(px(560.), px(450.)), cx))?;
@@ -433,6 +452,7 @@ async fn interactions(
         eprintln!("Interaction: {page:?} OK");
         match page {
             Page::Launch => {
+                touch_scroll(weak, cx, Page::Launch).await?;
                 click(cx, 361., 154.)?;
                 settle(cx).await?;
                 ensure!(
@@ -479,6 +499,17 @@ async fn interactions(
                 );
             }
             Page::Settings => {
+                let paused = weak.update(cx, |s, _| s.prefs.pause_video)?;
+                click(cx, 1054., 400.)?;
+                ensure!(
+                    weak.update(cx, |s, _| s.prefs.pause_video != paused)?,
+                    "toggle paused background"
+                );
+                click(cx, 1054., 400.)?;
+                ensure!(
+                    weak.update(cx, |s, _| s.prefs.pause_video == paused)?,
+                    "restore paused background"
+                );
                 click(cx, 1024., 278.)?;
                 settle(cx).await?;
                 ensure!(weak.update(cx, |s, _| s.menu.is_some())?, "open theme menu");
@@ -504,17 +535,18 @@ async fn interactions(
                     "restore theme"
                 );
                 weak.update(cx, |s, _| s.notices = Default::default())?;
+                touch_scroll(weak, cx, Page::Settings).await?;
             }
             _ => {}
         }
     }
-    click(cx, 997., 409.)?;
+    click(cx, 997., 401.)?;
     settle(cx).await?;
     ensure!(
         weak.update(cx, |s, _| s.prefs.collapse)?,
         "collapse home cards"
     );
-    click(cx, 1000., 71.)?;
+    click(cx, 1000., 65.)?;
     settle(cx).await?;
     ensure!(weak.update(cx, |s, _| !s.prefs.collapse)?, "restore cards");
     click(cx, 39., 596.)?;
@@ -534,4 +566,41 @@ async fn interactions(
     );
     eprintln!("Interaction: all checks passed");
     Ok(())
+}
+
+async fn touch_scroll(
+    weak: &WeakEntity<Shell>,
+    cx: &mut AsyncWindowContext,
+    page: Page,
+) -> anyhow::Result<()> {
+    let handle = weak.update(cx, |s, _| s.scroll[&page].clone())?;
+    let original = handle.offset();
+    for (phase, y) in [
+        (TouchPhase::Started, 490.),
+        (TouchPhase::Moved, 450.),
+        (TouchPhase::Moved, 390.),
+        (TouchPhase::Moved, 310.),
+        (TouchPhase::Cancelled, 310.),
+    ] {
+        cx.update(|w, cx| {
+            w.dispatch_event(
+                PlatformInput::Touch(TouchEvent {
+                    id: TouchId(10),
+                    phase,
+                    position: point(px(520.), px(y)),
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })?;
+        redraw(cx)?;
+    }
+    let moved = original.y - handle.offset().y;
+    anyhow::ensure!(
+        moved > px(24.),
+        "touch scroll failed on {page:?}: {moved:?}"
+    );
+    eprintln!("Touch: {page:?} moved {moved:?}");
+    handle.set_offset(original);
+    redraw(cx)
 }

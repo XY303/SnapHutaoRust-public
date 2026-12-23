@@ -286,13 +286,16 @@ impl Shell {
             )
             .child(
                 p.base("refresh-chars", true)
-                    .child(spin(p.on_accent, busy))
+                    .child(glyph("refresh", 14.).text_color(p.on_accent))
+                    .when(busy, |b| {
+                        b.overflow_hidden().child(shimmer("refresh-loading"))
+                    })
                     .child(if busy {
                         "刷新中…"
                     } else {
                         "刷新角色数据"
                     })
-                    .when(active.is_none() || busy, |b| b.opacity(0.4))
+                    .when(active.is_none(), |b| b.opacity(0.4))
                     .when(active.is_some() && !busy, |b| {
                         b.on_click(act(cx, |s, _, cx| s.load_characters(true, cx)))
                     }),
@@ -311,7 +314,7 @@ impl Shell {
             subtitle += &format!(" · 共 {} 名角色", self.characters.list.len())
         }
         let page = col(12.).child(p.header("AvatarProperty", "我的角色", subtitle, actions));
-        let height = f32::from(w.viewport_size().height) - 131.;
+        let height = f32::from(w.viewport_size().height) - 123.;
         if active.is_none() {
             return page.child(
                 p.empty(
@@ -385,7 +388,7 @@ impl Shell {
             roster = roster.child(filter)
         }
         if busy {
-            roster = roster.child(sweep(p, w, self.page_since))
+            roster = roster.relative().child(shimmer("roster-loading"))
         }
         let mut list = col(6.)
             .flex_1()
@@ -487,7 +490,7 @@ impl Shell {
                     .relative()
                     .overflow_hidden();
                 if !cx.reduce_motion() {
-                    band = band.child(shimmer(w, self.page_since, false))
+                    band = band.child(shimmer(("skeleton", height as usize)))
                 }
                 placeholders = placeholders.child(band);
             }

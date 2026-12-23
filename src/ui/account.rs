@@ -745,7 +745,10 @@ impl Shell {
                 );
             }
         }
-        stage
+        stage.when(
+            busy || self.login.message == "正在生成二维码…",
+            |b| b.relative().child(shimmer("login-loading")),
+        )
     }
     fn account_menu(&self, w: &Window, cx: &Context<Self>) -> Div {
         let p = self.paint;

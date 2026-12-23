@@ -375,6 +375,9 @@ impl Shell {
             )
             .child(
                 p.base("download", false)
+                    .when(pkg, |b| {
+                        b.overflow_hidden().child(shimmer("package-loading"))
+                    })
                     .child(glyph("download", 14.).text_color(p.fg))
                     .child(if pkg {
                         "查看下载进度"
@@ -392,6 +395,9 @@ impl Shell {
             )
             .child(
                 p.base("launch", true)
+                    .when(playing, |b| {
+                        b.overflow_hidden().child(shimmer("launch-loading"))
+                    })
                     .child(glyph("play", 14.).text_color(p.on_accent))
                     .child(if playing {
                         "启动中…"
@@ -748,10 +754,10 @@ impl Shell {
                 },
             ),
             Dialog::Package => self.package_view(w, cx),
-            _ => self.conversion_view(w, cx),
+            _ => self.conversion_view(cx),
         }
     }
-    fn conversion_view(&self, w: &Window, cx: &Context<Self>) -> Div {
+    fn conversion_view(&self, cx: &Context<Self>) -> Div {
         let p = self.paint;
         let active = self.busy.contains("convert") || self.busy.contains("launch");
         let model = &self.launch.conversion;
@@ -834,7 +840,11 @@ impl Shell {
                         .child(p.hint(detail));
                 } else if matches!(item.status, ItemStatus::Running) {
                     entry = entry
-                        .child(div().w(px(96.)).child(sweep(p, w, self.page_since)))
+                        .child(
+                            div()
+                                .w(px(96.))
+                                .child(sweep(p, format!("convert-wait-{}", item.id))),
+                        )
                         .child(p.hint("处理中…"));
                 }
                 panel = panel.child(entry.child(p.badge(state, p.accent_text)))
@@ -1004,7 +1014,7 @@ impl Shell {
     fn package_view(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = self.paint;
         if self.launch.package.stage != Stage::Setup {
-            return self.package_progress(w, cx);
+            return self.package_progress(cx);
         }
         let k = self.launch.package.kind;
         let mut body = col(12.)
@@ -1114,7 +1124,8 @@ impl Shell {
         if checking {
             body = body.child(
                 row(8.)
-                    .child(spin(p.accent_text, true))
+                    .relative()
+                    .child(shimmer("plan-loading"))
                     .child(p.note("正在向服务器获取资源清单与磁盘空间信息…")),
             )
         } else if !pkg.error.is_empty() {
@@ -1182,7 +1193,7 @@ impl Shell {
         }
         self.modal(pkg.title(), 760., body, buttons, cx)
     }
-    fn package_progress(&self, w: &Window, cx: &Context<Self>) -> Div {
+    fn package_progress(&self, cx: &Context<Self>) -> Div {
         let p = self.paint;
         let pkg = &self.launch.package;
         let mut summary = row(8.).child(p.badge(pkg.title(), p.accent_text));
@@ -1321,7 +1332,7 @@ impl Shell {
             if v.total > 0 {
                 progress = progress.child(p.bar("package-bar", ratio, color))
             } else if pkg.stage == Stage::Running {
-                progress = progress.child(sweep(p, w, self.page_since))
+                progress = progress.child(sweep(p, ("package-wait", pkg.step())))
             }
             progress = progress.child(
                 row(12.)
@@ -1331,7 +1342,7 @@ impl Shell {
                     }),
             )
         } else if pkg.stage == Stage::Running {
-            progress = progress.child(sweep(p, w, self.page_since))
+            progress = progress.child(sweep(p, ("package-wait", pkg.step())))
         }
         self.modal(
             pkg.title(),

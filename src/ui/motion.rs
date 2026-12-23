@@ -273,22 +273,32 @@ impl RenderOnce for TabCaption {
         super::text(self.text, 13.).text_color(self.normal.blend(self.selected.opacity(t)))
     }
 }
-/// Light band moving over an in-progress panel. The caller only attaches it
-/// while the corresponding operation is in flight.
-pub fn shimmer(w: &Window, start: Instant, bright: bool) -> Div {
-    use gpui::{linear_color_stop, linear_gradient, transparent_black, white};
-    w.request_animation_frame();
-    let t = (start.elapsed().as_secs_f32() / 1.35).fract();
-    div().absolute().inset_0().overflow_hidden().child(
-        div()
-            .absolute()
-            .left(relative(-0.65 + 1.65 * t))
-            .w(relative(0.65))
-            .h_full()
-            .bg(linear_gradient(
-                105.,
-                linear_color_stop(transparent_black(), 0.),
-                linear_color_stop(white().opacity(if bright { 0.32 } else { 0.11 }), 1.),
-            )),
-    )
+/// Each mounted loading surface owns its clock. Removing the surface also
+/// drops GPUI's animation state, so a later request starts at the leading edge.
+#[derive(IntoElement)]
+pub struct Shimmer(pub ElementId);
+pub fn shimmer(id: impl Into<ElementId>) -> Shimmer {
+    Shimmer(id.into())
+}
+impl RenderOnce for Shimmer {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui::{Animation, AnimationExt, ObjectFit, StyledImage, img};
+        let layer = div().absolute().inset_0().overflow_hidden();
+        if cx.reduce_motion() {
+            return layer.bg(gpui::rgba(0x69c9f111));
+        }
+        layer.child(
+            div()
+                .absolute()
+                .top_0()
+                .h_full()
+                .w(relative(1.))
+                .child(img("loading.svg").size_full().object_fit(ObjectFit::Fill))
+                .with_animation(
+                    self.0,
+                    Animation::new(Duration::from_millis(1400)).repeat(),
+                    |band, t| band.left(relative(-1. + 2. * t)),
+                ),
+        )
+    }
 }

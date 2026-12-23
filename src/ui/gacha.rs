@@ -422,7 +422,10 @@ impl Shell {
             .child(
                 p.base("gacha-refresh", true)
                     .rounded_r_none()
-                    .child(spin(p.on_accent, busy))
+                    .child(glyph("refresh", 14.).text_color(p.on_accent))
+                    .when(busy, |b| {
+                        b.overflow_hidden().child(shimmer("refresh-loading"))
+                    })
                     .child(if busy {
                         "正在刷新…"
                     } else {
@@ -494,7 +497,7 @@ impl Shell {
                 strip = strip.child(p.note("正在连接祈愿记录接口…"))
             }
             page = page
-                .child(sweep(p, w, self.page_since).opacity(sync))
+                .child(sweep(p, "gacha-sync-bar").opacity(sync))
                 .child(strip.opacity(sync));
         }
         page = page.child(p.segments(
@@ -504,7 +507,7 @@ impl Shell {
             cx,
             |s, i, _| s.gacha.tab = i,
         ));
-        let height = f32::from(w.viewport_size().height) - 184. - if busy { 71. } else { 0. };
+        let height = f32::from(w.viewport_size().height) - 176. - if busy { 71. } else { 0. };
         if g.tab != 0 {
             return page.child(self.history(height));
         }
@@ -570,8 +573,9 @@ impl Shell {
                 .h_full()
                 .border_color(p.line.blend(p.outline.opacity(emphasis)))
                 .bg(p.surface.blend(p.tint.opacity(emphasis * 0.5)))
-                .when(current && !cx.reduce_motion(), |c| {
-                    c.relative().child(shimmer(w, self.page_since, false))
+                .when(busy && (g.progress.is_none() || current), |c| {
+                    c.relative()
+                        .child(shimmer(("loading-pool", pool.gacha_type)))
                 })
                 .child(
                     col(3.)

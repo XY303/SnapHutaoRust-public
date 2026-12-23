@@ -88,6 +88,17 @@ impl Shell {
                     },
                 ),
             ))
+            .child(p.field(
+                "play",
+                "暂停动态背景",
+                "仅显示静态壁纸，停止视频解码并释放相关内存",
+                self.toggle(
+                    "pause-background",
+                    self.prefs.pause_video,
+                    cx,
+                    |s, paused, cx| s.set_video_paused(paused, cx),
+                ),
+            ))
             .child(
                 p.field(
                     "bell",

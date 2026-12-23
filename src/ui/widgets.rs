@@ -628,30 +628,13 @@ pub fn size_string(bytes: u64) -> String {
         format!("{:.2} GB", bytes as f64 / 1073741824.)
     }
 }
-pub fn spin(color: Hsla, busy: bool) -> Svg {
-    glyph("refresh", 14.).text_color(color).when(busy, |g| {
-        g.with_timed_transformation(TimedTransformation::rotation(
-            Duration::from_millis(950),
-            Transformation::default(),
-        ))
-    })
-}
-pub fn sweep(p: Paint, w: &Window, start: Instant) -> Div {
-    w.request_animation_frame();
-    let x = (start.elapsed().as_secs_f32() % 1.4) - 0.4;
+pub fn sweep(p: Paint, id: impl Into<ElementId>) -> Div {
     div()
-        .w_full()
-        .h(px(3.))
-        .bg(p.inset)
-        .rounded_full()
         .relative()
+        .h(px(4.))
+        .w_full()
+        .rounded_full()
         .overflow_hidden()
-        .child(
-            div()
-                .absolute()
-                .left(relative(x))
-                .w(relative(0.4))
-                .h_full()
-                .bg(p.accent),
-        )
+        .bg(p.inset)
+        .child(shimmer(id))
 }
