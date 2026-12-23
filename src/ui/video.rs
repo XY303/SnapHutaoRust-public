@@ -3,7 +3,7 @@
 use super::*;
 use std::{
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU8, Ordering},
 };
 use windows::Win32::{
     Media::MediaFoundation::*,
@@ -11,48 +11,76 @@ use windows::Win32::{
 };
 use windows::core::HSTRING;
 
+const SHARP: u8 = 1;
+const BLURRED: u8 = 2;
+const LIGHT: u8 = 4;
+
+#[derive(Default, Clone)]
+pub(super) struct Frames {
+    pub sharp: Option<Arc<RenderImage>>,
+    pub blurred: Option<Arc<RenderImage>>,
+}
+
 #[derive(Default)]
 pub struct Player {
     running: Option<Arc<AtomicBool>>,
-    latest: Option<Arc<RenderImage>>,
-    presented: Option<Arc<RenderImage>>,
+    mode: Arc<AtomicU8>,
+    latest: Frames,
+    presented: Frames,
     pub(super) visible: bool,
 }
 impl Player {
     #[cfg(feature = "visual-tests")]
     pub(super) fn latest_frame(&self) -> Option<Arc<RenderImage>> {
-        self.latest.clone()
+        self.latest
+            .sharp
+            .clone()
+            .or_else(|| self.latest.blurred.clone())
     }
 
     pub fn stop(&mut self) {
         if let Some(run) = self.running.take() {
             run.store(false, Ordering::Release)
         }
-        self.latest = None;
+        self.latest = Frames::default();
     }
-    // Rendering can stop for hours while minimized. Only keep the newest
-    // decoded frame and the last image actually submitted to the GPU.
-    pub fn for_display(&mut self, w: &mut Window, show: bool) -> Option<&Arc<RenderImage>> {
+
+    // Produce both layers only while cross-fading. Never queue old frames
+    // when the window is hidden or the render thread falls behind.
+    pub fn for_display(&mut self, w: &mut Window, ambient: f32, light: bool) -> &Frames {
         self.visible = w.is_visible();
-        let next = self.latest.as_ref().filter(|_| show);
-        if let Some(old) = self.presented.take() {
-            if next.is_none_or(|new| !Arc::ptr_eq(new, &old)) {
-                let _ = w.drop_image(old);
+        let mut mode = if light { LIGHT } else { 0 };
+        if ambient < 1. {
+            mode |= SHARP
+        }
+        if ambient > 0. {
+            mode |= BLURRED
+        }
+        self.mode.store(mode, Ordering::Relaxed);
+        for (old, new) in [
+            (&self.presented.sharp, &self.latest.sharp),
+            (&self.presented.blurred, &self.latest.blurred),
+        ] {
+            if let Some(image) = old
+                && new.as_ref().is_none_or(|v| !Arc::ptr_eq(v, image))
+            {
+                let _ = w.drop_image(image.clone());
             }
         }
-        self.presented = next.cloned();
-        self.presented.as_ref()
+        self.presented = self.latest.clone();
+        &self.presented
     }
     pub fn play(&mut self, path: PathBuf, cx: &mut Context<Shell>) {
         self.stop();
         let flag = Arc::new(AtomicBool::new(true));
         self.running = Some(flag.clone());
         let keep = flag.clone();
+        let mode = self.mode.clone();
         let (tx, rx) = async_channel::bounded(1);
         if let Err(err) = std::thread::Builder::new()
             .name("launcher-video".to_owned())
             .spawn(move || {
-                if let Err(e) = decode_loop(&path, &keep, &tx) {
+                if let Err(e) = decode_loop(&path, &keep, &mode, &tx) {
                     log::warn!("动态背景不可用，保留静态背景：{e:#}");
                 }
             })
@@ -68,8 +96,8 @@ impl Player {
                 }
                 if weak
                     .update(cx, |s, cx| {
-                        s.video.latest = Some(img);
-                        if s.video.visible && (s.page == Page::Home || !s.ambient.done()) {
+                        s.video.latest = img;
+                        if s.video.visible {
                             cx.notify()
                         }
                     })
@@ -166,11 +194,18 @@ fn read_pixels(
     width: u32,
     height: u32,
     stride: i32,
-) -> anyhow::Result<Arc<RenderImage>> {
+    mode: u8,
+) -> anyhow::Result<Frames> {
     let row = width as usize * 4;
     let pitch = stride.unsigned_abs() as usize;
     anyhow::ensure!(pitch >= row, "无效的视频行宽");
-    let mut image = image::RgbaImage::new(width, height);
+    let mut sharp = (mode & SHARP != 0).then(|| image::RgbaImage::new(width, height));
+    // A 128px preview gives a roughly 22px blur at the default window size.
+    // Sample directly from the media buffer instead of uploading a full-size
+    // texture or running the filter on the UI thread.
+    let edge = width.max(height);
+    let mut small = (mode & BLURRED != 0)
+        .then(|| image::RgbaImage::new((width * 128 / edge).max(1), (height * 128 / edge).max(1)));
     // SAFETY: the contiguous buffer remains locked while copying. Check its actual
     // length before creating the slice. No references to the COM memory escape.
     unsafe {
@@ -183,26 +218,60 @@ fn read_pixels(
             anyhow::bail!("视频缓冲区不足")
         }
         let data = std::slice::from_raw_parts(ptr, len as usize);
-        for (y, dst) in image.chunks_exact_mut(row).enumerate() {
-            let start = if stride < 0 {
-                height as usize - 1 - y
+        let offset = |y: usize| {
+            if stride < 0 {
+                (height as usize - 1 - y) * pitch
             } else {
-                y
-            } * pitch;
-            dst.copy_from_slice(&data[start..start + row]);
+                y * pitch
+            }
+        };
+        if let Some(image) = &mut sharp {
+            for (y, dst) in image.chunks_exact_mut(row).enumerate() {
+                let start = offset(y);
+                dst.copy_from_slice(&data[start..start + row]);
+            }
+        }
+        if let Some(image) = &mut small {
+            let (tw, th) = image.dimensions();
+            for (x, y, pixel) in image.enumerate_pixels_mut() {
+                let sx = (2 * x + 1) * width / (2 * tw);
+                let sy = (2 * y + 1) * height / (2 * th);
+                let i = offset(sy as usize) + sx as usize * 4;
+                *pixel = image::Rgba([data[i], data[i + 1], data[i + 2], 255]);
+            }
         }
         buffer.Unlock()?;
     }
-    // MFVideoFormat_RGB32 and the GPUI atlas both use BGRA byte order.
-    for pixel in image.as_chunks_mut::<4>().0 {
-        pixel[3] = 255
+    let light = mode & LIGHT != 0;
+    Ok(Frames {
+        sharp: sharp.map(|mut image| {
+            for pixel in image.as_chunks_mut::<4>().0 {
+                pixel[3] = 255
+            }
+            bgra_frame(image)
+        }),
+        blurred: small.map(|image| ambient_frame(&image, light)),
+    })
+}
+fn bgra_frame(image: image::RgbaImage) -> Arc<RenderImage> {
+    Arc::new(RenderImage::new(vec![image::Frame::new(image)]))
+}
+fn ambient_frame(image: &image::RgbaImage, light: bool) -> Arc<RenderImage> {
+    let mut blurred = image::imageops::fast_blur(image, if light { 2.65 } else { 2.45 });
+    let saturation = if light { 1.14 } else { 1.18 };
+    for pixel in blurred.as_chunks_mut::<4>().0 {
+        let luma = 0.0722 * pixel[0] as f32 + 0.7152 * pixel[1] as f32 + 0.2126 * pixel[2] as f32;
+        for channel in &mut pixel[..3] {
+            *channel = (luma + (*channel as f32 - luma) * saturation).round() as u8;
+        }
     }
-    Ok(Arc::new(RenderImage::new(vec![image::Frame::new(image)])))
+    bgra_frame(blurred)
 }
 fn decode_loop(
     path: &Path,
     run: &AtomicBool,
-    tx: &async_channel::Sender<Arc<RenderImage>>,
+    mode: &AtomicU8,
+    tx: &async_channel::Sender<Frames>,
 ) -> anyhow::Result<()> {
     let _foundation = Foundation::start()?;
     while run.load(Ordering::Acquire) && !tx.is_closed() {
@@ -248,7 +317,14 @@ fn decode_loop(
             if tx.is_full() {
                 continue;
             }
-            let frame = read_pixels(&sample, width, height, stride)?;
+            let layers = mode.load(Ordering::Relaxed);
+            let frame = read_pixels(
+                &sample,
+                width,
+                height,
+                stride,
+                if layers == 0 { SHARP } else { layers },
+            )?;
             if tx.try_send(frame).is_ok() {
                 last = Some(time)
             }
@@ -271,10 +347,13 @@ mod tests {
         let (tx, rx) = async_channel::bounded(1);
         let run = Arc::new(AtomicBool::new(true));
         let worker = run.clone();
-        let decode = std::thread::spawn(move || decode_loop(&path, &worker, &tx));
+        let decode = std::thread::spawn(move || {
+            decode_loop(&path, &worker, &AtomicU8::new(SHARP | BLURRED), &tx)
+        });
         let mut count = 0;
         for _ in 0..5 {
-            if rx.recv_blocking().is_ok() {
+            if let Ok(frames) = rx.recv_blocking() {
+                assert!(frames.sharp.is_some() && frames.blurred.is_some());
                 count += 1
             } else {
                 break;

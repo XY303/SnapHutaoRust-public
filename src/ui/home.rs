@@ -158,7 +158,7 @@ impl Shell {
         }
         let ambient = self.ambient.sample(w);
         #[cfg(windows)]
-        let current = self.video.for_display(w, ambient < 1.);
+        let current = self.video.for_display(w, ambient, self.paint.light);
         if ambient < 1. {
             if let Some(prev) = &self.home.previous {
                 layer = layer.child(
@@ -171,7 +171,7 @@ impl Shell {
             }
             let wall = self.home.wall.as_ref();
             #[cfg(windows)]
-            let wall = current.or(wall);
+            let wall = current.sharp.as_ref().or(wall);
             if let Some(wall) = wall {
                 layer = layer
                     .child(
@@ -188,17 +188,34 @@ impl Shell {
                     );
             }
         }
+        let blurred = self.home.ambient.as_ref();
+        #[cfg(windows)]
+        let blurred = current.blurred.as_ref().or(blurred);
         if ambient > 0.
-            && let Some(blurred) = &self.home.ambient
+            && let Some(blurred) = blurred
         {
-            layer = layer.child(
-                img(blurred.clone())
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .opacity(0.24 * t * ambient),
-            );
+            let (opacity, scrim) = if self.paint.light {
+                (0.42, 0xf2f5fb8a)
+            } else {
+                (0.56, 0x0e121b70)
+            };
+            layer = layer
+                .child(
+                    img(blurred.clone())
+                        .absolute()
+                        .left(relative(-0.02))
+                        .top(relative(-0.02))
+                        .w(relative(1.04))
+                        .h(relative(1.04))
+                        .object_fit(ObjectFit::Cover)
+                        .opacity(opacity * t * ambient),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(rgba(scrim).opacity(ambient * t)),
+                );
         }
         layer
     }

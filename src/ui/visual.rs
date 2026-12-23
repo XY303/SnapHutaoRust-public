@@ -38,6 +38,36 @@ impl Shell {
                     }
                     assert!(advanced, "video stopped on {page:?}");
                     eprintln!("Frame advanced on {page:?}");
+                    if page == Page::Settings {
+                        // Compare only the exposed gutter between the sidebar and settings,
+                        // so cursor effects or changing text cannot make the test pass.
+                        let mut samples = Vec::new();
+                        for index in 1..=2 {
+                            tokio::time::sleep(Duration::from_millis(700)).await;
+                            redraw(cx).unwrap();
+                            let image = cx.update(|w, _| w.render_to_image()).unwrap().unwrap();
+                            let (width, height) = image.dimensions();
+                            let gutter = image::imageops::crop_imm(
+                                &image,
+                                width * 7 / 100,
+                                height / 5,
+                                width / 50,
+                                height * 3 / 5,
+                            )
+                            .to_image();
+                            samples.push(gutter);
+                            image
+                                .save(dir.join(format!("settings-video-{index}.png")))
+                                .unwrap();
+                        }
+                        let diff = samples[0]
+                            .pixels()
+                            .zip(samples[1].pixels())
+                            .filter(|(x, y)| x != y)
+                            .count();
+                        assert!(diff > 0, "settings background stayed static");
+                        eprintln!("Settings: {diff} background pixels changed");
+                    }
                 }
                 weak.update(cx, |s, cx| s.set_video_paused(true, cx))
                     .unwrap();
